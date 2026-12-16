@@ -246,6 +246,19 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .liveacts .b{padding:12px 18px;border-radius:14px;background:rgba(255,255,255,.15);color:#fff;border:0;font-weight:600}
 .liveacts .b.pri{background:#18743f}
 body.living{overflow:hidden}
+.kbbtn{display:flex;align-items:center;gap:8px;margin:4px 0 6px;padding:10px 14px;border-radius:14px;border:1px solid var(--line);background:var(--surf2);color:var(--ink);font-weight:600;font-size:15px}
+.kbbtn[hidden]{display:none}
+.kb{position:fixed;left:0;right:0;bottom:0;z-index:60;background:light-dark(#d3d6dc,#2a2826);padding:6px 4px max(8px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px;box-shadow:0 -6px 20px rgba(0,0,0,.18);touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.kb[hidden]{display:none}
+.kb .r{display:flex;gap:5px;justify-content:center}
+.kb button{flex:1 1 0;max-width:64px;height:46px;border:0;border-radius:8px;background:light-dark(#fff,#4a4744);color:var(--ink);font:500 20px/1 Inter,system-ui,sans-serif;box-shadow:0 1px 0 rgba(0,0,0,.3);padding:0}
+.kb button:active{background:light-dark(#b9bdc4,#6a6662)}
+.kb button.w{background:light-dark(#adb2ba,#34312f);font-size:15px;font-weight:600}
+.kb button.on{background:var(--ink);color:var(--bg)}
+.kb button.sp{flex:4 1 0;max-width:none}
+.kb button.dn{flex:1.6 1 0;max-width:110px;background:var(--bas);color:#fff}
+@media(min-width:700px){.kb{padding-left:max(4px,calc(50% - 360px));padding-right:max(4px,calc(50% - 360px))}}
+body.kbon .sheet .panel{padding-bottom:300px}
 </style>
 </head>
 <body>
@@ -293,6 +306,7 @@ body.living{overflow:hidden}
     </div>
   </div>
 </div>
+<div id="kb" class="kb" hidden aria-label="ShelfWise keyboard"></div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
@@ -389,6 +403,7 @@ body.living{overflow:hidden}
   <form id="form">
     <label class="snap" id="fSnap" hidden><svg class="i"><use href="#i-cam"/></svg>Snap the label to fill this in (sent to Claude)<input type="file" accept="image/*" capture="environment" id="fSnapIn" hidden></label>
     <div class="ai" id="fThink"></div>
+    <button type="button" class="kbbtn" id="kbBtn" hidden>⌨ Type with the ShelfWise keyboard</button>
     <label class="f">Name<input id="fName" required autocomplete="off" enterkeyhint="next" placeholder="e.g. Whole milk, 1 gal"></label>
     <div class="sugg" id="fSugg"></div>
     <label class="f">Brand<input id="fBrand" autocomplete="off" enterkeyhint="next" placeholder="Optional"></label>
@@ -1136,6 +1151,61 @@ function closeLive(){
 $('liveDone').onclick=closeLive;
 $('livePhoto').onchange=e=>{closeLive();onPhoto(e)};
 $('camBtn').addEventListener('click',e=>{if(e.target.id==='camIn'||!canLive)return;e.preventDefault();openLive()});
+
+/* ---------- ShelfWise's own keyboard ----------
+   Phones and tablets hide their keyboard while a Bluetooth scanner is connected,
+   so naming a new item needs a keyboard of our own. */
+const KBROWS=[['1','2','3','4','5','6','7','8','9','0'],['q','w','e','r','t','y','u','i','o','p'],['a','s','d','f','g','h','j','k','l',"'"],['⇧','z','x','c','v','b','n','m',',','⌫'],['&','-','.','/','space','Done']];
+let kbT=null,kbShift=false;
+const kbFields=()=>[$('fName'),$('fBrand')];
+const touchy=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
+function kbDraw(){
+  $('kb').innerHTML=KBROWS.map(r=>'<div class="r">'+r.map(k=>{
+    const lab=k==='space'?'space':k.length===1&&/[a-z]/.test(k)&&kbShift?k.toUpperCase():k;
+    const cls=k==='space'?'sp':k==='Done'?'dn':k==='⇧'?'w'+(kbShift?' on':''):k==='⌫'?'w':'';
+    return `<button type="button" class="${cls}" data-k="${esc(k)}" aria-label="${k==='⌫'?'Delete':k==='⇧'?'Capital':esc(lab)}">${esc(lab)}</button>`}).join('')+'</div>').join('');
+}
+function kbAutoShift(){const v=kbT?kbT.value:'';kbShift=!v.trim();kbDraw()}
+function kbOpen(field){
+  kbT=field||kbT||$('fName');
+  kbFields().forEach(f=>f.setAttribute('inputmode','none'));
+  try{kbT.focus({preventScroll:true})}catch(e){}
+  $('kb').hidden=false;document.body.classList.add('kbon');kbAutoShift();
+  $('kbBtn').hidden=true;
+  setTimeout(()=>kbT.scrollIntoView({block:'center',behavior:'smooth'}),50);
+}
+function kbClose(){
+  $('kb').hidden=true;document.body.classList.remove('kbon');
+  kbFields().forEach(f=>f.removeAttribute('inputmode'));
+  if(ctx&&(ctx.kind==='new'||ctx.kind==='edit'))$('kbBtn').hidden=!touchy;
+}
+function kbType(k){
+  if(!kbT)return;const f=kbT;
+  if(k==='Done'){kbClose();return}
+  if(k==='⇧'){kbShift=!kbShift;kbDraw();return}
+  let s=f.selectionStart??f.value.length,e=f.selectionEnd??f.value.length;
+  if(document.activeElement!==f){s=e=f.value.length}
+  if(k==='⌫'){if(s===e&&s>0)s--;f.setRangeText('',s,e,'end')}
+  else{let ch=k==='space'?' ':k;if(kbShift&&/[a-z]/.test(ch))ch=ch.toUpperCase();f.setRangeText(ch,s,e,'end');if(kbShift)kbShift=false}
+  f.dispatchEvent(new Event('input',{bubbles:true}));
+  if(k==='⌫'&&!f.value)kbShift=true;
+  kbDraw();
+}
+// Keys act on press for speed. Done acts on the click, so the tap can't fall through to what's under the keyboard.
+let kbPressed=false;
+$('kb').addEventListener('pointerdown',e=>{const b=e.target.closest('[data-k]');if(!b)return;e.preventDefault();if(b.dataset.k==='Done')return;kbPressed=true;kbType(b.dataset.k)});
+$('kb').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b)return;if(b.dataset.k==='Done'||!kbPressed)kbType(b.dataset.k);kbPressed=false});
+kbFields().forEach(f=>f.addEventListener('focus',()=>{if(!$('kb').hidden){kbT=f;kbAutoShift()}}));
+$('kbBtn').onclick=()=>kbOpen($('fName').value&&document.activeElement===$('fBrand')?$('fBrand'):$('fName'));
+// Open it by itself when a new item needs a name and a scanner is in use on a phone or tablet.
+new MutationObserver(()=>{
+  const open=$('sheet').classList.contains('show');
+  if(!open){if(!$('kb').hidden)kbClose();$('kbBtn').hidden=true;return}
+  if(ctx&&(ctx.kind==='new'||ctx.kind==='edit')){
+    if($('kb').hidden)$('kbBtn').hidden=!touchy;
+    if(ctx.kind==='new'&&touchy&&scannerSeen&&$('kb').hidden&&!ctx.kbAuto){ctx.kbAuto=true;kbOpen($('fName'))}
+  }
+}).observe($('sheet'),{attributes:true,attributeFilter:['class']});
 
 /* ---------- start up ---------- */
 function goLocal(){
