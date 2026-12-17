@@ -263,12 +263,16 @@ body.kbon .sheet .panel{padding-bottom:300px}
 .dsel{display:flex;gap:6px;margin-top:4px}
 .dsel select{flex:1 1 0;min-width:0;padding:12px 4px;border-radius:12px;border:1px solid var(--line);background:var(--surf2);color:var(--ink);font:600 16px Inter,system-ui,sans-serif;text-align:center;-webkit-appearance:none;appearance:none}
 .dsel select#fExpY{flex:1.5 1 0}
+.linkrows{list-style:none;margin:12px 0;padding:0;max-height:52vh;overflow:auto}
+.linkrows li button{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:12px 10px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink)}
+.linkrows li button b{display:block;font-weight:600}.linkrows li button small{color:var(--ink2)}
+.linkrows li.best button{background:var(--basbg);border-radius:12px}
 </style>
 </head>
 <body>
 <div id="gate" class="gate" hidden>
   <div class="gbox">
-    <img src="icons/logo-600.png" alt="ShelfWise" class="glogo">
+    <img src="icons/logo.webp" alt="ShelfWise" class="glogo">
     <form id="gLock" hidden>
       <label for="gPw">Password</label>
       <input id="gPw" type="password" autocomplete="current-password" required>
@@ -311,6 +315,13 @@ body.kbon .sheet .panel{padding-bottom:300px}
   </div>
 </div>
 <div id="kb" class="kb" hidden aria-label="ShelfWise keyboard"></div>
+<div class="sheet" id="link"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="lTitle">
+  <div class="grab"></div>
+  <h3 id="lTitle">Is this something you already have?</h3>
+  <p class="sub" id="lSub">This barcode is new. Tap the item it belongs to, and ShelfWise will remember it.</p>
+  <ul class="rows linkrows" id="lRows"></ul>
+  <div class="sacts"><button type="button" class="b" id="lNew">No, it's something new</button></div>
+</div></div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
@@ -695,6 +706,7 @@ function useOne(code){
   const all=itemsFor(code).filter(([,v])=>v.qty>0);
   if(!all.length){
     const known=product(code)||itemsFor(code)[0]?.[1];
+    if(!known&&unlinked().length&&/^\d{8,14}$/.test(code)){offerLink(code,()=>openNew(code,null));return}
     feedback(false);
     result('warn',known?`${known.name} is used up`:'Not in your kitchen yet',known?'Restocking? Add it in one tap.':'Want to add it now?',null,
       [{t:'Add it',ic:'plus',cls:'go',fn:()=>{known?addStock(code,known,perScan,itemsFor(code)[0]?.[1]?.loc||known.storage||loc):openNew(code,null)}}]);
@@ -721,8 +733,8 @@ function handleCode(raw,photo){
   if(mode==='out')return useOne(code);
   const p=product(code)||itemsFor(code)[0]?.[1];
   if(p)return addStock(code,p,perScan,loc,gexp);
-  openNew(code,photo);
-  if(gexp&&ctx){$('fExp').value=gexp;ctx.dateSet=true}
+  const fresh=()=>{openNew(code,photo);if(gexp&&ctx){$('fExp').value=gexp;ctx.dateSet=true}};
+  offerLink(code,fresh).then(shown=>{if(!shown)fresh()});
 }
 function undo(lid){
   const e=S.log[lid];if(!e)return;
@@ -1119,6 +1131,16 @@ let rq=0;function render(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;rende
 setInterval(renderHist,60000);
 render();
 
+/* ---------- tidy product names (online data can be messy) ---------- */
+function tidyName(n){
+  let s=String(n||'').replace(/\s+/g,' ').trim();
+  s=s.replace(/\s*,\s*/g,', ');
+  s=s.replace(/,?\s*\d+(\.\d+)?\s*-\s*\d+(\.\d+)?\s*$/,'');      // "…, 0.00 - 3.90"
+  s=s.replace(/,\s*\d+(\.\d+)?\s*$/,'');                              // "…,2"
+  s=s.replace(/[,\s-]+$/,'');
+  if(s===s.toUpperCase()&&/[A-Z]{4}/.test(s))s=s.toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase());   // ALL CAPS -> Title Case
+  return s||String(n||'').trim();
+}
 /* ---------- look up a new barcode (Open Food Facts, free) ---------- */
 async function offLookup(code){
   if(!/^\d{8,14}$/.test(code))return null;
@@ -1126,8 +1148,8 @@ async function offLookup(code){
     const r=await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_en,brands,quantity`,{cache:'no-store'});
     if(!r.ok)return null;const j=await r.json();if(j.status!==1||!j.product)return null;
     const p=j.product,nm=(p.product_name_en||p.product_name||'').trim();if(!nm)return null;
-    const q=(p.quantity||'').trim();
-    return {name:q&&!nm.toLowerCase().includes(q.toLowerCase())?nm+', '+q:nm,brand:(p.brands||'').split(',')[0].trim()};
+    let q=(p.quantity||'').trim();if(!/[a-z]/i.test(q)||/^0+(\.0+)?\s*[a-z]+$/i.test(q))q='';   // a size needs a unit, and not "0 g"
+    return {name:tidyName(q&&!nm.toLowerCase().includes(q.toLowerCase())?nm+', '+q:nm),brand:(p.brands||'').split(',')[0].trim()};
   }catch(e){return null}
 }
 async function fillFromBarcode(code){
@@ -1309,6 +1331,42 @@ function twiceGuard(code){
   for(const [k] of q){if(k==='Enter'||k==='Tab'){if(b.length>=6)codes.push(b);b=''}else if(k&&k.length===1)b+=k}
   if(codes.length)setTimeout(()=>{for(const c of codes){lastScan={code:'',t:0};handleCode(c)}},300);
 })();
+
+/* ---------- link a new barcode to an item that was added without one ---------- */
+function unlinked(){const m=new Map();for(const v of Object.values(S.items))if(String(v.code).startsWith('n:')&&!m.has(v.code))m.set(v.code,v);return [...m.values()]}
+const lnWords=s=>String(s||'').toLowerCase().replace(/[^a-z0-9 ]+/g,' ').split(/\s+/).filter(w=>w.length>2&&!/^\d+$/.test(w)&&!['and','with','the','fl','oz'].includes(w));
+function likeness(a,b){const A=new Set(lnWords(a)),B=lnWords(b);if(!A.size||!B.length)return 0;let n=0;for(const w of B)if(A.has(w)||[...A].some(x=>x.startsWith(w)||w.startsWith(x)))n++;return n/Math.max(A.size,B.length)}
+function linkCode(nCode,code){
+  const p=product(nCode)||{};const its=itemsFor(nCode);const first=its[0]?.[1]||{};
+  put('products',keyOf(code),{code,name:p.name||first.name,brand:p.brand||first.brand||'',shelfDays:p.shelfDays||null,storage:p.storage||first.loc||loc,updated:Date.now()});
+  for(const [id,v] of its){
+    const nid=itemId(code,v.loc),tgt=S.items[nid];
+    const nv={...v,code,updated:Date.now()};
+    if(tgt){nv.qty=(v.qty||0)+(tgt.qty||0);if(tgt.exp&&tgt.qty>0&&(!nv.exp||tgt.exp<nv.exp))nv.exp=tgt.exp}
+    put('items',nid,nv);del('items',id);
+  }
+  const ol=S.list[listKey(nCode)];if(ol){put('list',listKey(code),{...ol,code});del('list',listKey(nCode))}
+}
+let linkNext=null;
+function closeLink(){$('link').classList.remove('show');if(ctx&&ctx.kind==='link')ctx=null}
+async function offerLink(code,onNew){
+  const c=unlinked();if(!c.length||!/^\d{8,14}$/.test(code))return false;
+  ctx={kind:'link',code};
+  $('lRows').innerHTML='<li class="empty">Looking it up…</li>';$('link').classList.add('show');
+  const off=await offLookup(code);if(!ctx||ctx.kind!=='link'||ctx.code!==code)return true;
+  const scored=c.map(v=>[v,off?Math.max(likeness(v.name+' '+(v.brand||''),off.name+' '+(off.brand||'')),likeness(off.name,v.name)):0]).sort((a,b)=>b[1]-a[1]||a[0].name.localeCompare(b[0].name));
+  $('lSub').textContent=off?`Online it's called “${off.name}${off.brand?' ('+off.brand+')':''}”. Is it one of these?`:'This barcode is new. If it belongs to one of these, tap it and ShelfWise will remember it.';
+  $('lRows').innerHTML=scored.map(([v,s],i)=>`<li class="${i===0&&s>=.34?'best':''}"><button type="button" data-n="${esc(v.code)}"><div><b>${esc(v.name)}</b><small>${esc(v.brand||'')}${v.brand?' · ':''}${esc(LOCNAME[v.loc]||v.loc)} · ${v.qty} left</small></div></button></li>`).join('');
+  linkNext=onNew;return true;
+}
+$('lRows').onclick=e=>{const b=e.target.closest('[data-n]');if(!b||!ctx||ctx.kind!=='link')return;const code=ctx.code,n=b.dataset.n;closeLink();
+  linkCode(n,code);feedback(true);lastScan={code:'',t:0};
+  setTimeout(()=>{handleCode(code);},50)};
+$('lNew').onclick=()=>{const f=linkNext;closeLink();linkNext=null;if(f)f()};
+$('link').addEventListener('click',e=>{if(e.target===$('link')){closeLink();linkNext=null}});
+
+/* ---------- open without internet ---------- */
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
 /* ---------- start up ---------- */
 function goLocal(){
