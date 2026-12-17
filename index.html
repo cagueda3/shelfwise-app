@@ -259,6 +259,9 @@ body.living{overflow:hidden}
 .kb button.dn{flex:1.6 1 0;max-width:110px;background:var(--bas);color:#fff}
 @media(min-width:700px){.kb{padding-left:max(4px,calc(50% - 360px));padding-right:max(4px,calc(50% - 360px))}}
 body.kbon .sheet .panel{padding-bottom:300px}
+.dsel{display:flex;gap:6px;margin-top:4px}
+.dsel select{flex:1 1 0;min-width:0;padding:12px 4px;border-radius:12px;border:1px solid var(--line);background:var(--surf2);color:var(--ink);font:600 16px Inter,system-ui,sans-serif;text-align:center;-webkit-appearance:none;appearance:none}
+.dsel select#fExpY{flex:1.5 1 0}
 </style>
 </head>
 <body>
@@ -410,7 +413,7 @@ body.kbon .sheet .panel{padding-bottom:300px}
     <div class="f">Where<div class="segs" id="fLoc"></div></div>
     <div class="two">
       <label class="f">How many<input id="fQty" type="number" min="0" step="1" inputmode="numeric" class="num"></label>
-      <label class="f">Use by<input id="fExp" type="date"></label>
+      <div class="f">Use by<input id="fExp" type="hidden"><span class="dsel"><select id="fExpM" aria-label="Month"></select><select id="fExpD" aria-label="Day"></select><select id="fExpY" aria-label="Year"></select></span></div>
     </div>
     <div class="quick" id="fQuick"></div>
     <div class="f">Add to shopping list when down to<div class="segs" id="fMin"><button type="button" data-m="0">0 left</button><button type="button" data-m="1">1 left</button><button type="button" data-m="2">2 left</button></div></div>
@@ -702,11 +705,13 @@ function addStock(code,info,qty,l,exp){
   result('in',`Added ${qty} · ${nv.name}`,`${nv.qty} in the ${LOCNAME[l].toLowerCase()} · use by ${useBy(nv)}`,lid,[{t:'Date',ic:'edit',fn:()=>openEdit(id,true)}]);
 }
 function handleCode(raw,photo){
+  const g=parseGS1(raw),gexp=g&&g.exp||'';if(g)raw=g.code;
   const code=norm(raw);if(!code)return;
   if(mode==='out')return useOne(code);
   const p=product(code)||itemsFor(code)[0]?.[1];
-  if(p)return addStock(code,p,perScan,loc);
+  if(p)return addStock(code,p,perScan,loc,gexp);
   openNew(code,photo);
+  if(gexp&&ctx){$('fExp').value=gexp;ctx.dateSet=true}
 }
 function undo(lid){
   const e=S.log[lid];if(!e)return;
@@ -763,8 +768,8 @@ for(const b of document.querySelectorAll('.seg button'))b.onclick=()=>{if(b.data
 $('qm').onclick=()=>{perScan=Math.max(1,perScan-1);$('qv').textContent=perScan};
 $('qp').onclick=()=>{perScan=Math.min(48,perScan+1);$('qv').textContent=perScan};
 function savePrefs(){try{localStorage.setItem('shelfwise-prefs',JSON.stringify({mode,loc,ts:Date.now()}))}catch(e){}}
-// Adding mode is only remembered for 2 hours (one shopping unload); otherwise the app opens ready to take things out.
-try{const p=JSON.parse(localStorage.getItem('shelfwise-prefs')||'{}');if(p.loc&&LOCNAME[p.loc])loc=p.loc;if(p.mode==='in'&&Date.now()-(p.ts||0)<72e5)mode='in'}catch(e){}
+// The app stays in whichever mode (Using or Adding) Rose picked last, until she switches it.
+try{const p=JSON.parse(localStorage.getItem('shelfwise-prefs')||'{}');if(p.loc&&LOCNAME[p.loc])loc=p.loc;if(p.mode==='in'||p.mode==='out')mode=p.mode}catch(e){}
 setLoc(loc,false);setMode(mode,false);
 
 /* ---------- tabs ---------- */
@@ -1206,6 +1211,69 @@ new MutationObserver(()=>{
     if(ctx.kind==='new'&&touchy&&scannerSeen&&$('kb').hidden&&!ctx.kbAuto){ctx.kbAuto=true;kbOpen($('fName'))}
   }
 }).observe($('sheet'),{attributes:true,attributeFilter:['class']});
+
+/* ---------- use-by date as mm / dd / yyyy dropdowns ---------- */
+(()=>{
+  const ex=$('fExp'),M=$('fExpM'),D=$('fExpD'),Y=$('fExpY');
+  const desc=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+  const y0=new Date().getFullYear();
+  const opt=(v,t)=>`<option value="${v}">${t}</option>`;
+  M.innerHTML=opt('','mm')+Array.from({length:12},(_,i)=>opt(pad(i+1),pad(i+1))).join('');
+  D.innerHTML=opt('','dd')+Array.from({length:31},(_,i)=>opt(pad(i+1),pad(i+1))).join('');
+  const years=v=>{const ys=new Set();for(let y=y0-1;y<=y0+8;y++)ys.add(y);if(v)ys.add(+v);Y.innerHTML=opt('','yyyy')+[...ys].sort().map(y=>opt(y,y)).join('')};
+  years();
+  function show(v){
+    const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v||'');
+    if(!m){M.value=D.value=Y.value='';return}
+    if(![...Y.options].some(o=>o.value===m[1]))years(m[1]);
+    Y.value=m[1];M.value=m[2];D.value=m[3];
+  }
+  Object.defineProperty(ex,'value',{configurable:true,get(){return desc.get.call(ex)},set(v){desc.set.call(ex,v);show(v)}});
+  function pick(){
+    if(M.value&&Y.value){
+      const last=new Date(+Y.value,+M.value,0).getDate();
+      let d=Math.min(+(D.value||1),last);D.value=pad(d);
+      desc.set.call(ex,`${Y.value}-${M.value}-${pad(d)}`);
+    }else desc.set.call(ex,'');
+    ex.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  [M,D,Y].forEach(s=>s.addEventListener('change',pick));
+})();
+
+/* ---------- dates inside 2D barcodes (GS1 QR / DataMatrix / Digital Link) ----------
+   Ordinary UPC barcodes only hold the product number. Some newer 2D codes also carry
+   the use-by (AI 17) or best-before (AI 15) date; when they do, use it. */
+function gs1Date(s){
+  const m=/^(\d\d)(\d\d)(\d\d)$/.exec(s||'');if(!m)return '';
+  const y=2000+ +m[1],mo=+m[2];let d=+m[3];if(mo<1||mo>12)return '';
+  if(d===0)d=new Date(y,mo,0).getDate();
+  return `${y}-${pad(mo)}-${pad(d)}`;
+}
+function gtinCode(g){g=String(g);while(g.length>13&&g[0]==='0')g=g.slice(1);return g}
+function parseGS1(raw){
+  let s=String(raw||'').trim();if(!s)return null;
+  // GS1 Digital Link: https://…/01/00012345678905/…?17=271231
+  const dl=/\/01\/(\d{14})(?:[\/?#]|$)/.exec(s);
+  if(/^https?:\/\//i.test(s)&&dl){
+    let exp='';const p=/[\/?&](17|15)[\/=](\d{6})/g;let m;
+    while((m=p.exec(s))){if(m[1]==='17'||!exp)exp=gs1Date(m[2])||exp}
+    return {code:gtinCode(dl[1]),exp};
+  }
+  // GS1 element string: 01 + 14 digits, then 17/15/11/13 dates, 10/21 lot/serial
+  s=s.replace(/^\]([CdQe])\d/,'').replace(/[()]/g,'');
+  if(!/^01\d{14}/.test(s))return null;
+  const FIX={'01':14,'11':6,'13':6,'15':6,'17':6,'02':14,'20':2};
+  let i=0,gtin='',use='',best='';
+  while(i<s.length){
+    if(s[i]==='\x1d'){i++;continue}
+    const ai=s.slice(i,i+2),n=FIX[ai];
+    if(n){const v=s.slice(i+2,i+2+n);if(ai==='01')gtin=v;if(ai==='17')use=v;if(ai==='15')best=v;i+=2+n;continue}
+    if(ai==='10'||ai==='21'){const j=s.indexOf('\x1d',i);if(j<0)break;i=j+1;continue}
+    break;
+  }
+  if(!gtin)return null;
+  return {code:gtinCode(gtin),exp:gs1Date(use)||gs1Date(best)};
+}
 
 /* ---------- start up ---------- */
 function goLocal(){
