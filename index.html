@@ -315,12 +315,12 @@ body.kbon .sheet .panel{padding-bottom:300px}
   </div>
 </div>
 <div id="kb" class="kb" hidden aria-label="ShelfWise keyboard"></div>
-<div class="sheet" id="link"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="lTitle">
+<div class="sheet" id="link"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="lkTitle">
   <div class="grab"></div>
-  <h3 id="lTitle">Is this something you already have?</h3>
-  <p class="sub" id="lSub">This barcode is new. Tap the item it belongs to, and ShelfWise will remember it.</p>
-  <ul class="rows linkrows" id="lRows"></ul>
-  <div class="sacts"><button type="button" class="b" id="lNew">No, it's something new</button></div>
+  <h3 id="lkTitle">Is this something you already have?</h3>
+  <p class="sub" id="lkSub">This barcode is new. Tap the item it belongs to, and ShelfWise will remember it.</p>
+  <ul class="rows linkrows" id="lkRows"></ul>
+  <div class="sacts"><button type="button" class="b" id="lkNew">No, it's something new</button></div>
 </div></div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -1352,17 +1352,17 @@ function closeLink(){$('link').classList.remove('show');if(ctx&&ctx.kind==='link
 async function offerLink(code,onNew){
   const c=unlinked();if(!c.length||!/^\d{8,14}$/.test(code))return false;
   ctx={kind:'link',code};
-  $('lRows').innerHTML='<li class="empty">Looking it up…</li>';$('link').classList.add('show');
+  $('lkRows').innerHTML='<li class="empty">Looking it up…</li>';$('link').classList.add('show');
   const off=await offLookup(code);if(!ctx||ctx.kind!=='link'||ctx.code!==code)return true;
   const scored=c.map(v=>[v,off?Math.max(likeness(v.name+' '+(v.brand||''),off.name+' '+(off.brand||'')),likeness(off.name,v.name)):0]).sort((a,b)=>b[1]-a[1]||a[0].name.localeCompare(b[0].name));
-  $('lSub').textContent=off?`Online it's called “${off.name}${off.brand?' ('+off.brand+')':''}”. Is it one of these?`:'This barcode is new. If it belongs to one of these, tap it and ShelfWise will remember it.';
-  $('lRows').innerHTML=scored.map(([v,s],i)=>`<li class="${i===0&&s>=.34?'best':''}"><button type="button" data-n="${esc(v.code)}"><div><b>${esc(v.name)}</b><small>${esc(v.brand||'')}${v.brand?' · ':''}${esc(LOCNAME[v.loc]||v.loc)} · ${v.qty} left</small></div></button></li>`).join('');
+  $('lkSub').textContent=off?`Online it's called “${off.name}${off.brand?' ('+off.brand+')':''}”. Is it one of these?`:'This barcode is new. If it belongs to one of these, tap it and ShelfWise will remember it.';
+  $('lkRows').innerHTML=scored.map(([v,s],i)=>`<li class="${i===0&&s>=.34?'best':''}"><button type="button" data-n="${esc(v.code)}"><div><b>${esc(v.name)}</b><small>${esc(v.brand||'')}${v.brand?' · ':''}${esc(LOCNAME[v.loc]||v.loc)} · ${v.qty} left</small></div></button></li>`).join('');
   linkNext=onNew;return true;
 }
-$('lRows').onclick=e=>{const b=e.target.closest('[data-n]');if(!b||!ctx||ctx.kind!=='link')return;const code=ctx.code,n=b.dataset.n;closeLink();
+$('lkRows').onclick=e=>{const b=e.target.closest('[data-n]');if(!b||!ctx||ctx.kind!=='link')return;const code=ctx.code,n=b.dataset.n;closeLink();
   linkCode(n,code);feedback(true);lastScan={code:'',t:0};
   setTimeout(()=>{handleCode(code);},50)};
-$('lNew').onclick=()=>{const f=linkNext;closeLink();linkNext=null;if(f)f()};
+$('lkNew').onclick=()=>{const f=linkNext;closeLink();linkNext=null;if(f)f()};
 $('link').addEventListener('click',e=>{if(e.target===$('link')){closeLink();linkNext=null}});
 
 /* ---------- open without internet ---------- */
