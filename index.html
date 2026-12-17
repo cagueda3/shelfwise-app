@@ -267,6 +267,9 @@ body.kbon .sheet .panel{padding-bottom:300px}
 .linkrows li button{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:12px 10px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink)}
 .linkrows li button b{display:block;font-weight:600}.linkrows li button small{color:var(--ink2)}
 .linkrows li.best button{background:var(--basbg);border-radius:12px}
+.segs.four{grid-template-columns:repeat(4,1fr)}.segs.two2{grid-template-columns:repeat(2,1fr)}
+.tag.open{background:var(--ambbg);color:var(--amb)}
+#fOpenWrap[hidden],#fLeftWrap[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -398,7 +401,7 @@ body.kbon .sheet .panel{padding-bottom:300px}
     <p class="note">Things you use up land here by themselves. Tap Bought when they’re home again.</p>
     <form class="srch ladd" id="lAdd"><svg class="i"><use href="#i-plus"/></svg><input id="lIn" placeholder="Add something to buy" autocomplete="off" enterkeyhint="done" aria-label="Add something to buy"><button class="b pri" id="lAddB">Add</button></form>
     <div class="card" style="margin-top:12px"><ul class="rows" id="lRows"></ul></div>
-    <button class="b" id="lCopy" style="margin-top:12px;width:100%"><svg class="i"><use href="#i-copy"/></svg>Copy list (paste into Reminders or a text)</button>
+    <button class="b" id="lCopy" style="margin-top:12px;width:100%"><svg class="i"><use href="#i-copy"/></svg>Share list (text, email or Reminders)</button>
     <textarea id="lText" class="ltext" readonly hidden aria-label="Your list as text"></textarea>
   </section>
 
@@ -428,6 +431,8 @@ body.kbon .sheet .panel{padding-bottom:300px}
       <div class="f">Use by<input id="fExp" type="hidden"><span class="dsel"><select id="fExpM" aria-label="Month"></select><select id="fExpD" aria-label="Day"></select><select id="fExpY" aria-label="Year"></select></span></div>
     </div>
     <div class="quick" id="fQuick"></div>
+    <div class="f" id="fOpenWrap" hidden>Opened?<div class="segs two2" id="fOpen"><button type="button" data-o="0">Not yet</button><button type="button" data-o="1">Opened</button></div></div>
+    <div class="f" id="fLeftWrap" hidden>How much is left<div class="segs four" id="fLeft"><button type="button" data-amt="1">Full</button><button type="button" data-amt="0.75">¾</button><button type="button" data-amt="0.5">½</button><button type="button" data-amt="0.25">¼</button></div></div>
     <div class="f">Add to shopping list when down to<div class="segs" id="fMin"><button type="button" data-m="0">0 left</button><button type="button" data-m="1">1 left</button><button type="button" data-m="2">2 left</button></div></div>
     <div class="zero" id="fZero" hidden><button type="button" class="b" data-z="out"><svg class="i"><use href="#i-check"/></svg>Finished it</button><button type="button" class="b" data-z="toss"><svg class="i"><use href="#i-x"/></svg>Tossed it</button></div>
     <div class="sacts">
@@ -691,12 +696,13 @@ function syncList(code){
   const its=itemsFor(code);if(!its.length&&!product(code))return;
   const total=its.reduce((n,[,v])=>n+(v.qty||0),0),min=Math.max(0,...its.map(([,v])=>v.min||0));
   const k=listKey(code),on=S.list[k];
-  if(total<=min&&!on){const v=(its[0]&&its[0][1])||product(code);put('list',k,{code,name:v.name,brand:v.brand||'',loc:v.loc||v.storage||'',added:Date.now()})}
-  else if(total>min&&on)del('list',k);
+  const low=total<=1&&its.some(([,x])=>x.qty>0&&x.left!=null&&x.left<=0.25);   // the last one is almost gone
+  if((total<=min||low)&&!on){const v=(its[0]&&its[0][1])||product(code);put('list',k,{code,name:v.name,brand:v.brand||'',loc:v.loc||v.storage||'',added:Date.now()})}
+  else if(total>min&&!low&&on)del('list',k);
 }
 function useItem(id,n=perScan,kind='out'){
   const it=S.items[id];if(!it||it.qty<=0)return;n=Math.min(n,it.qty);
-  const nv={...it,qty:it.qty-n,updated:Date.now()};
+  const nv={...it,qty:it.qty-n,updated:Date.now()};delete nv.opened;delete nv.left;   // the opened one is the one that got used
   put('items',id,nv);const lid=logIt(kind,nv,id,-n);syncList(it.code);
   feedback(true);
   const onList=!!S.list[listKey(it.code)];
@@ -841,7 +847,7 @@ function openNew(code,photo){
   $('sSub').textContent=code?'Barcode '+code+' · name it once and it’s remembered':'Name it once and it’s remembered';
   $('fName').value='';$('fBrand').value='';setSheetLoc(loc);$('fQty').value=perScan;$('fExp').value=addDays(KEEP[loc]);
   $('fDel').hidden=true;think('');$('fSnap').hidden=!(sample&&canImg);setSheetMin(0);$('fZero').hidden=true;$('fSugg').innerHTML='';
-  $('sheet').classList.add('show');
+  $('sheet').classList.add('show');swOpenInit(null);
   if(photo&&sample&&canImg)identify(photo,code);else if(/^\d{8,14}$/.test(code))fillFromBarcode(code);else setTimeout(()=>$('fName').focus(),80);
 }
 function openEdit(id,dateFirst){
@@ -850,7 +856,7 @@ function openEdit(id,dateFirst){
   $('sTitle').textContent=it.name;$('sSub').textContent=String(it.code).startsWith('n:')?'No barcode':'Barcode '+it.code;
   $('fName').value=it.name;$('fBrand').value=it.brand||'';setSheetLoc(it.loc);$('fQty').value=it.qty;$('fExp').value=it.exp||'';
   $('fDel').hidden=false;$('fDel').textContent='Remove';$('fDel').dataset.sure='';think('');$('fSnap').hidden=true;setSheetMin(it.min||0);$('fZero').hidden=!(it.qty>0);$('fSugg').innerHTML='';
-  $('sheet').classList.add('show');
+  $('sheet').classList.add('show');swOpenInit(it);
   if(dateFirst)setTimeout(()=>$('fQuick').scrollIntoView({block:'nearest'}),100);
 }
 function closeSheet(){$('sheet').classList.remove('show');$('pick').classList.remove('show');ctx=null;if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();$('reader').focus({preventScroll:true})}
@@ -874,7 +880,7 @@ $('form').onsubmit=e=>{
     else result('in','Saved '+name,'Scan it again to add it.');
   }else{
     const old=S.items[c.id];if(!old)return closeSheet();const nid=itemId(old.code,l);
-    const nv={...old,name,brand,loc:l,qty:q,exp,min:sheetMin,expSrc:exp!==old.exp?'set':(old.expSrc||'set'),updated:Date.now()};
+    const nv={...old,opened:undefined,left:undefined,...swOpenFields(q),name,brand,loc:l,qty:q,exp,min:sheetMin,expSrc:exp!==old.exp?'set':(old.expSrc||'set'),updated:Date.now()};
     if(nid!==c.id){const tgt=S.items[nid];
       if(tgt){nv.qty+=tgt.qty;if(tgt.qty>0&&tgt.exp&&(!nv.exp||tgt.exp<nv.exp))nv.exp=tgt.exp;nv.added=Math.min(nv.added||Date.now(),tgt.added||Date.now())}
       del('items',c.id)}
@@ -952,6 +958,7 @@ $('lRows').onclick=e=>{
 };
 $('lAdd').onsubmit=e=>{e.preventDefault();const t=$('lIn').value.trim().slice(0,80);if(!t)return;$('lIn').value='';put('list','m-'+uid(),{name:t,added:Date.now()})};
 $('lCopy').onclick=async()=>{const t=$('lText').value||'(empty)';
+  if(navigator.share&&t!=='(empty)'){try{await navigator.share({title:'Shopping list',text:'Shopping list\n'+t});return}catch(e){if(e&&e.name==='AbortError')return}}
   try{await navigator.clipboard.writeText(t);toast('List copied. Paste it into Reminders or a text.')}
   catch(e){$('lText').hidden=false;$('lText').focus();$('lText').select();toast('Select all and copy it from the box below.')}};
 
@@ -1091,7 +1098,7 @@ function expTag(it){
 }
 function itemRow([id,v]){
   const meta=v.qty>0&&v.exp?'Use by '+useBy(v):v.qty>0?'':'On your shopping list';
-  return `<li class="tap" data-id="${esc(id)}"><div class="av ${esc(v.loc)}">${esc(initial(v.name))}</div><div class="nm"><b>${esc(v.name)}</b><small>${expTag(v)}${esc(meta)}${v.brand?' · '+esc(v.brand):''}</small></div><div class="stp"><button data-d="-1" aria-label="Use one ${esc(v.name)}">−</button><output class="num">${esc(v.qty)}</output><button data-d="1" aria-label="Add one ${esc(v.name)}">+</button></div></li>`;
+  return `<li class="tap" data-id="${esc(id)}"><div class="av ${esc(v.loc)}">${esc(initial(v.name))}</div><div class="nm"><b>${esc(v.name)}</b><small>${expTag(v)}${openTag(v)}${esc(meta)}${v.brand?' · '+esc(v.brand):''}</small></div><div class="stp"><button data-d="-1" aria-label="Use one ${esc(v.name)}">−</button><output class="num">${esc(v.qty)}</output><button data-d="1" aria-label="Add one ${esc(v.name)}">+</button></div></li>`;
 }
 function renderItems(){
   const all=Object.entries(S.items);
@@ -1367,6 +1374,25 @@ $('link').addEventListener('click',e=>{if(e.target===$('link')){closeLink();link
 
 /* ---------- open without internet ---------- */
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
+/* ---------- opened and partly used items ---------- */
+const OPEN_DAYS={fridge:7,freezer:60,pantry:null};   // once opened, fridge things last about a week
+let sheetOpened='',sheetLeft=1;
+const AMT={1:'Full',0.75:'¾ left',0.5:'½ left',0.25:'¼ left'};
+function openTag(v){if(!(v.qty>0))return'';const t=[];if(v.opened)t.push('Opened');if(v.left!=null&&v.left<1)t.push(AMT[v.left]||'');return t.length?`<span class="tag open">${esc(t.join(' · '))}</span>`:''}
+function drawOpen(){for(const b of $('fOpen').children)b.classList.toggle('on',(b.dataset.o==='1')===!!sheetOpened);for(const b of $('fLeft').children)b.classList.toggle('on',+b.dataset.amt===sheetLeft)}
+function swOpenInit(it){
+  const edit=!!(ctx&&ctx.kind==='edit');$('fOpenWrap').hidden=$('fLeftWrap').hidden=!edit;
+  sheetOpened=edit&&it?it.opened||'':'';sheetLeft=edit&&it&&it.left!=null?it.left:1;drawOpen();
+}
+function swOpenFields(q){const o={};if(q>0&&sheetOpened)o.opened=sheetOpened;if(q>0&&sheetLeft<1)o.left=sheetLeft;return o}
+$('fOpen').onclick=e=>{const b=e.target.closest('[data-o]');if(!b)return;
+  if(b.dataset.o==='1'&&!sheetOpened){sheetOpened=ymd(new Date());
+    const days=OPEN_DAYS[sheetLoc];
+    if(days){const lim=addDays(days),cur=$('fExp').value;if(!cur||cur>lim){$('fExp').value=lim;think(`Opened things in the ${LOCNAME[sheetLoc].toLowerCase()} usually keep about ${days===7?'a week':days+' days'}, so the use-by moved to ${nice(lim)}. Change it if the label says otherwise.`)}}
+  }else if(b.dataset.o==='0'){sheetOpened='';think('')}
+  drawOpen()};
+$('fLeft').onclick=e=>{const b=e.target.closest('[data-amt]');if(!b)return;sheetLeft=+b.dataset.amt;if(sheetLeft<1&&!sheetOpened)sheetOpened=ymd(new Date());drawOpen()};
 
 /* ---------- start up ---------- */
 function goLocal(){
