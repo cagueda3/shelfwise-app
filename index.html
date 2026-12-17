@@ -1097,9 +1097,12 @@ function renderItems(){
   const sort=a=>a.sort(([,x],[,y])=>(x.exp||'9999').localeCompare(y.exp||'9999')||String(x.name).localeCompare(y.name));
   if(!all.length){$('groups').innerHTML='<div class="sec"><div class="card empty"><b>Your kitchen is empty</b>Switch to Adding and take a photo of each thing as you put it away.</div></div>';return}
   if(!rows.length){$('groups').innerHTML='<div class="sec"><div class="card empty"><b>Nothing matches</b>Try another search or filter.</div></div>';return}
+  // Fridge, freezer, pantry and used-up lists are A to Z (Rose, Dec 16); the Use soon list stays soonest-first.
+  const abc=a=>a.sort(([,x],[,y])=>String(x.name).localeCompare(String(y.name),undefined,{sensitivity:'base',numeric:true})||String(x.brand||'').localeCompare(String(y.brand||''),undefined,{sensitivity:'base'}));
   let groups;
-  if(filter==='soon'||filter==='out')groups=[[filter==='soon'?'Use soon':'Used up',sort(rows)]];
-  else{groups=LOCS.map(([k,n])=>[n,sort(rows.filter(([,v])=>v.loc===k&&v.qty>0))]);const o=rows.filter(([,v])=>v.qty<=0);if(o.length)groups.push(['Used up',sort(o)])}
+  if(filter==='soon')groups=[['Use soon',sort(rows)]];
+  else if(filter==='out')groups=[['Used up',abc(rows)]];
+  else{groups=LOCS.map(([k,n])=>[n,abc(rows.filter(([,v])=>v.loc===k&&v.qty>0))]);const o=rows.filter(([,v])=>v.qty<=0);if(o.length)groups.push(['Used up',abc(o)])}
   $('groups').innerHTML=groups.filter(g=>g[1].length).map(([n,r])=>`<div class="sec"><h2>${esc(n)}<span class="num">${r.length}</span></h2><div class="card"><ul class="rows">${r.map(itemRow).join('')}</ul></div></div>`).join('');
 }
 function histRow([id,e]){
