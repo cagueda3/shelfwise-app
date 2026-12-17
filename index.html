@@ -270,6 +270,16 @@ body.kbon .sheet .panel{padding-bottom:300px}
 .segs.four{grid-template-columns:repeat(4,1fr)}.segs.two2{grid-template-columns:repeat(2,1fr)}
 .tag.open{background:var(--ambbg);color:var(--amb)}
 #fOpenWrap[hidden],#fLeftWrap[hidden]{display:none}
+.rpanel{max-height:92vh;overflow:auto}
+.rhead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.rcard{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.rcard img{width:84px;height:84px;border-radius:14px;object-fit:cover;flex:none;background:var(--surf2)}
+.rcard .rt{flex:1;min-width:0}.rcard b{display:block;font-size:17px;line-height:1.25}
+.rcard small{display:block;color:var(--ink2);font-size:13px;margin-top:2px}
+.rcard .have{color:var(--basd);font-weight:600}.rcard .need{color:var(--tomd)}
+.rcard .ra{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.rcard .ra a,.rcard .ra button{font-size:14px;padding:8px 12px;border-radius:12px;text-decoration:none}
+.rbtn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:12px}
+.rmore{margin:14px 0 4px;font-size:14px;color:var(--ink2)}.rmore a{color:var(--basd);font-weight:600}
 </style>
 </head>
 <body>
@@ -325,6 +335,12 @@ body.kbon .sheet .panel{padding-bottom:300px}
   <ul class="rows linkrows" id="lkRows"></ul>
   <div class="sacts"><button type="button" class="b" id="lkNew">No, it's something new</button></div>
 </div></div>
+<div class="sheet" id="recipes"><div class="panel rpanel" role="dialog" aria-modal="true" aria-labelledby="rTitle">
+  <div class="grab"></div>
+  <div class="rhead"><h3 id="rTitle">What can I make?</h3><button type="button" class="b" id="rClose">Close</button></div>
+  <p class="sub" id="rSub">Recipes that use what you have, starting with what to use soon.</p>
+  <div id="rBody"></div>
+</div></div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
@@ -360,6 +376,7 @@ body.kbon .sheet .panel{padding-bottom:300px}
   <div class="panes">
   <section class="view on" id="v-scan">
     <div class="week" id="week" hidden></div>
+    <button type="button" class="b rbtn" id="rOpen2" style="margin:0 0 12px">🍳 What can I make with what I have?</button>
     <div class="hero" id="hero">
       <div class="seg" aria-label="Mode">
         <button data-mode="out" class="on">Using</button>
@@ -389,6 +406,7 @@ body.kbon .sheet .panel{padding-bottom:300px}
   <section class="view" id="v-kitchen">
     <div class="khead">
       <h2 class="wtitle">Your kitchen</h2>
+      <button type="button" class="b go rbtn" id="rOpen">🍳 What can I make?</button>
       <div class="stats" id="stats"></div>
       <label class="srch"><svg class="i"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search items" aria-label="Search items"></label>
       <div class="pills" id="pills"></div>
@@ -1393,6 +1411,70 @@ $('fOpen').onclick=e=>{const b=e.target.closest('[data-o]');if(!b)return;
   }else if(b.dataset.o==='0'){sheetOpened='';think('')}
   drawOpen()};
 $('fLeft').onclick=e=>{const b=e.target.closest('[data-amt]');if(!b)return;sheetLeft=+b.dataset.amt;if(sheetLeft<1&&!sheetOpened)sheetOpened=ymd(new Date());drawOpen()};
+
+/* ---------- What can I make? (recipes from TheMealDB, free for personal use) ---------- */
+const MEALDB='https://www.themealdb.com/api/json/v1/1/';
+const STAPLES=['salt','pepper','black pepper','water','olive oil','vegetable oil','oil','sugar','butter','garlic','onion','flour','plain flour','egg','eggs','milk'];
+const SYN=[[/broth/,'stock'],[/all ?purpose flour/,'plain flour'],[/diced tomato|petite.*tomato|crushed tomato/,'chopped tomatoes'],[/tomato sauce/,'tomato puree'],[/corn ?meal/,'cornmeal'],[/light brown sugar|brown sugar/,'brown sugar'],[/cooking spray|no-stick/,'vegetable oil'],[/pink beans|pinto/,'pinto beans'],[/pigeon peas/,'peas'],[/sun ?dried tomato/,'sun-dried tomatoes'],[/whole milk|2% milk/,'milk'],[/creamer/,'cream'],[/cream style.*corn|sweet corn.*cream/,'sweetcorn'],[/bacon grease/,'lard'],[/baked beans/,'baked beans']];
+async function mealJSON(path){const r=await fetch(MEALDB+path,{cache:'force-cache'});if(!r.ok)throw new Error('recipes '+r.status);return r.json()}
+async function ingredientList(){
+  try{const c=JSON.parse(localStorage.getItem('shelfwise-mealdb-ingr')||'null');if(c&&Date.now()-c.t<7*864e5)return c.v}catch(e){}
+  const j=await mealJSON('list.php?i=list');const v=(j.meals||[]).map(m=>m.strIngredient).filter(Boolean);
+  try{localStorage.setItem('shelfwise-mealdb-ingr',JSON.stringify({t:Date.now(),v}))}catch(e){}
+  return v;
+}
+function matchIngredient(name,list){
+  let n=String(name).toLowerCase().replace(/,.*$/,'').replace(/\b(organic|no salt added|premium|original|goya|large|extra|julienne cut|with .*$)\b/g,' ');
+  for(const [re,to] of SYN)if(re.test(String(name).toLowerCase()))return list.find(x=>x.toLowerCase()===to)||to;
+  // Whole-word match on the longest ingredient name first ("Wild-Caught Gourmet Tuna" -> Tuna)
+  const nn=' '+n.replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ')+' ';
+  const whole=list.filter(x=>x.length>3&&nn.includes(' '+x.toLowerCase()+' ')).sort((a,b)=>b.length-a.length)[0];
+  if(whole)return whole;
+  let best=null,bs=0;
+  for(const ing of list){const s=likeness(n,ing);const exact=n.includes(ing.toLowerCase())?0.3:0;if(s+exact>bs){bs=s+exact;best=ing}}
+  return bs>=0.6?best:null;
+}
+function mealIngredients(m){const out=[];for(let i=1;i<=20;i++){const n=(m['strIngredient'+i]||'').trim();if(n)out.push({n,q:(m['strMeasure'+i]||'').trim()})}return out}
+let recipeBusy=false;
+async function openRecipes(){
+  $('recipes').classList.add('show');if(recipeBusy)return;recipeBusy=true;
+  const body=$('rBody');body.innerHTML='<p class="note">Looking for recipes…</p>';
+  try{
+    const stock=Object.values(S.items).filter(v=>v.qty>0&&!(alarmDays(v)<0));
+    if(!stock.length){body.innerHTML='<p class="note">Add some groceries first, then come back.</p>';return}
+    const list=await ingredientList();
+    const have=new Map();   // ingredient (lowercase) -> item
+    for(const v of stock){const ing=matchIngredient(v.name,list);if(ing&&!have.has(ing.toLowerCase()))have.set(ing.toLowerCase(),{...v,ing})}
+    if(!have.size){body.innerHTML='<p class="note">None of your items matched a recipe ingredient yet.</p>';return}
+    // Ask about the things to use soonest first.
+    const order=[...have.entries()].sort(([,a],[,b])=>(a.exp||'9999').localeCompare(b.exp||'9999')).slice(0,20);
+    const hits=new Map();
+    await Promise.all(order.map(async([,it],rank)=>{try{const j=await mealJSON('filter.php?i='+encodeURIComponent(String(it.ing).replace(/ /g,'_')));
+      for(const m of j.meals||[]){const h=hits.get(m.idMeal)||{m,n:0,pri:99};h.n++;h.pri=Math.min(h.pri,rank);hits.set(m.idMeal,h)}}catch(e){}}));
+    const top=[...hits.values()].sort((a,b)=>b.n-a.n||a.pri-b.pri).slice(0,12);
+    if(!top.length){body.innerHTML='<p class="note">No recipes found right now. Try again later.</p>';return}
+    const full=(await Promise.all(top.map(h=>mealJSON('lookup.php?i='+h.m.idMeal).then(j=>j.meals&&j.meals[0]).catch(()=>null)))).filter(Boolean);
+    const scored=full.map(m=>{const ings=mealIngredients(m);const got=[],need=[];
+      for(const x of ings){const k=x.n.toLowerCase();if(have.has(k)||[...have.keys()].some(h=>likeness(h,k)>=0.67))got.push(x.n);else if(STAPLES.includes(k))continue;else need.push(x.n)}
+      return {m,got,need,total:got.length+need.length}}).sort((a,b)=>a.need.length-b.need.length||b.got.length-a.got.length);
+    window.__recipes=scored;
+    const names=(scored[0]&&scored[0].got.length?scored[0].got:[...have.values()].map(v=>v.ing)).slice(0,2);
+    body.innerHTML=scored.map((r,i)=>`<div class="rcard"><img src="${esc(r.m.strMealThumb)}/preview" alt="" loading="lazy" onerror="this.src='${esc(r.m.strMealThumb)}'"><div class="rt"><b>${esc(r.m.strMeal)}</b>
+      <small>${esc([r.m.strArea,r.m.strCategory].filter(Boolean).join(' · '))}</small>
+      <small class="have">You have ${r.got.length} of ${r.total}: ${esc(r.got.slice(0,5).join(', '))}</small>
+      ${r.need.length?`<small class="need">You'd need: ${esc(r.need.join(', '))}</small>`:'<small class="have">You have everything!</small>'}
+      <div class="ra"><a class="b pri" href="${esc(r.m.strSource||('https://www.themealdb.com/meal/'+r.m.idMeal))}" target="_blank" rel="noopener">Open recipe</a>${r.m.strYoutube?`<a class="b" href="${esc(r.m.strYoutube)}" target="_blank" rel="noopener">Video</a>`:''}${r.need.length?`<button type="button" class="b" data-need="${i}">Add ${r.need.length} to list</button>`:''}</div></div></div>`).join('')+
+      `<p class="rmore">Want the highest-rated ones? <a href="https://www.allrecipes.com/search?q=${encodeURIComponent(names.slice(0,2).join(' '))}" target="_blank" rel="noopener">See top-rated recipes with ${esc(names.slice(0,2).join(' and '))} on Allrecipes ›</a></p>`;
+  }catch(e){body.innerHTML='<p class="note">Couldn’t reach the recipe site. Check your internet and try again.</p>'}
+  finally{recipeBusy=false}
+}
+$('rBody').onclick=e=>{const b=e.target.closest('[data-need]');if(!b)return;const r=(window.__recipes||[])[+b.dataset.need];if(!r)return;
+  const on=new Set(Object.values(S.list).map(v=>String(v.name).toLowerCase()));let n=0;
+  for(const x of r.need)if(!on.has(x.toLowerCase())){put('list','m-'+uid(),{name:x,added:Date.now(),note:r.m.strMeal});n++}
+  b.textContent=n?`Added ${n} to your list`:'Already on your list';b.disabled=true};
+$('rClose').onclick=()=>$('recipes').classList.remove('show');
+$('recipes').addEventListener('click',e=>{if(e.target===$('recipes'))$('recipes').classList.remove('show')});
+$('rOpen').onclick=openRecipes;$('rOpen2').onclick=openRecipes;
 
 /* ---------- start up ---------- */
 function goLocal(){
