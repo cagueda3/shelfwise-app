@@ -819,7 +819,7 @@ $('fSugg').onclick=e=>{const b=e.target.closest('[data-s]');if(!b||!ctx||!ctx.su
   const q=Math.min(999,Math.max(1,parseInt($('fQty').value||'1',10)||1)),exp=ctx.dateSet?$('fExp').value:'';closeSheet();addStock(p.code,p,q,l,exp)};
 function setSheetLoc(l){sheetLoc=l;for(const b of $('fLoc').children)b.classList.toggle('on',b.dataset.l===l)}
 $('fLoc').innerHTML=LOCS.map(([k,n])=>`<button type="button" data-l="${k}">${n}</button>`).join('');
-$('fLoc').onclick=e=>{const b=e.target.closest('[data-l]');if(!b)return;setSheetLoc(b.dataset.l);if(ctx&&ctx.kind==='new'&&!ctx.shelf)$('fExp').value=addDays(KEEP[sheetLoc])};
+$('fLoc').onclick=e=>{const b=e.target.closest('[data-l]');if(!b)return;setSheetLoc(b.dataset.l);if(ctx&&ctx.kind==='new')setLoc(b.dataset.l);if(ctx&&ctx.kind==='new'&&!ctx.shelf)$('fExp').value=addDays(KEEP[sheetLoc])};
 $('fQuick').innerHTML=QUICK.map(([t,d])=>`<button type="button" data-d="${d}">${t}</button>`).join('');
 $('fQuick').onclick=e=>{const b=e.target.closest('[data-d]');if(b){$('fExp').value=addDays(+b.dataset.d);if(ctx)ctx.dateSet=true}};
 $('fExp').addEventListener('input',()=>{if(ctx)ctx.dateSet=true});$('fExp').addEventListener('change',()=>{if(ctx)ctx.dateSet=true});
