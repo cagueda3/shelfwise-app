@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>window.__swq=[];window.__swk=function(e){var t=e.target;if(t&&/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))return;if(window.__swq)window.__swq.push([e.key,Date.now()])};addEventListener("keydown",window.__swk,true);</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>ShelfWise</title>
 <meta name="description" content="ShelfWise is a kitchen inventory app for tracking groceries going into and out of the fridge, freezer and pantry. You scan barcodes with a Bluetooth scanner or a phone photo, switching between Using and Adding modes, and it keeps counts, use-by dates and a history with undo. It looks like a polished mobile grocery app with a large tomato-red or basil-green scan card, bottom tabs and a two-pane iPad layout, similar to a pantry tracker or home stock manager.">
@@ -501,7 +502,13 @@ function connect(token,repo,onAuthFail){
       let base=doc?JSON.parse(JSON.stringify(doc)):null,bsha=sha;
       for(let tries=0;;tries++){
         if(!base){const r=await read();base=r.d;bsha=r.sha}
-        for(const o of batch){if(o.v===null)delete base[o.col][o.id];else base[o.col][o.id]=o.v}
+        for(const o of batch){
+          let v=o.v;
+          // Counts merge: if another device changed this item's count since we last saw it, keep their change and add ours on top.
+          const srv=base[o.col][o.id];
+          if(o.col==='items'&&v&&srv&&o.base&&typeof v.qty==='number'&&typeof srv.qty==='number'&&typeof o.base.qty==='number'&&srv.qty!==o.base.qty)
+            v={...v,qty:Math.max(0,srv.qty+(v.qty-o.base.qty))};
+          if(v===null)delete base[o.col][o.id];else base[o.col][o.id]=v}
         const body={message:`ShelfWise: ${batch.length} change${batch.length>1?'s':''}`,content:b64(enc.encode(JSON.stringify(base))),branch:'main'};
         if(bsha)body.sha=bsha;
         const r=await fetch(url,{method:'PUT',headers:{...hdr,'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -521,8 +528,11 @@ function connect(token,repo,onAuthFail){
   function write(path,v){
     const i=path.indexOf('/'),col=path.slice(0,i),id=path.slice(i+1);
     return new Promise((res,rej)=>{
-      ops=ops.filter(o=>!(o.col===col&&o.id===id&&(o.res(),true)));   // a newer change to the same thing replaces the older one
-      ops.push({col,id,v:v===undefined?null:v,res,rej});schedule(600)});
+      // a newer change to the same thing replaces the older one, keeping what it was based on
+      const prev=ops.find(o=>o.col===col&&o.id===id);
+      const b=prev?prev.base:(doc&&doc[col]&&doc[col][id]?JSON.parse(JSON.stringify(doc[col][id])):null);
+      ops=ops.filter(o=>!(o.col===col&&o.id===id&&(o.res(),true)));
+      ops.push({col,id,v:v===undefined?null:v,base:b,res,rej});schedule(600)});
   }
   setInterval(()=>{if(!document.hidden)pull()},20000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
@@ -707,6 +717,7 @@ function addStock(code,info,qty,l,exp){
 function handleCode(raw,photo){
   const g=parseGS1(raw),gexp=g&&g.exp||'';if(g)raw=g.code;
   const code=norm(raw);if(!code)return;
+  if(!photo&&twiceGuard(code))return;
   if(mode==='out')return useOne(code);
   const p=product(code)||itemsFor(code)[0]?.[1];
   if(p)return addStock(code,p,perScan,loc,gexp);
@@ -1274,6 +1285,27 @@ function parseGS1(raw){
   if(!gtin)return null;
   return {code:gtinCode(gtin),exp:gs1Date(use)||gs1Date(best)};
 }
+
+/* ---------- the same barcode twice in a row ----------
+   A scanner can send a scan twice, or a scan can be repeated because the screen
+   didn't update in time. Count it once and offer to count it again. */
+let lastScan={code:'',t:0};
+function twiceGuard(code){
+  const now=Date.now(),dup=code===lastScan.code&&now-lastScan.t<3000;
+  lastScan={code,t:now};
+  if(!dup)return false;
+  feedback(false);
+  result('warn','Scanned twice?','That barcode was just counted, so it was counted once.',null,[{t:mode==='in'?'Add one more':'Use one more',ic:mode==='in'?'plus':'minus',cls:'go',fn:()=>{lastScan={code:'',t:0};handleCode(code)}}]);
+  return true;
+}
+/* ---------- scans that arrive while the page is still loading ---------- */
+(()=>{
+  const q=window.__swq||[];try{removeEventListener('keydown',window.__swk,true)}catch(e){}
+  window.__swq=null;
+  let b='',codes=[];
+  for(const [k] of q){if(k==='Enter'||k==='Tab'){if(b.length>=6)codes.push(b);b=''}else if(k&&k.length===1)b+=k}
+  if(codes.length)setTimeout(()=>{for(const c of codes){lastScan={code:'',t:0};handleCode(c)}},300);
+})();
 
 /* ---------- start up ---------- */
 function goLocal(){
