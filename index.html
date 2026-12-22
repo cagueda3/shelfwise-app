@@ -440,6 +440,7 @@ body.kbon .sheet .panel{padding-bottom:300px}
     <label class="snap" id="fSnap" hidden><svg class="i"><use href="#i-cam"/></svg>Snap the label to fill this in (sent to Claude)<input type="file" accept="image/*" capture="environment" id="fSnapIn" hidden></label>
     <div class="ai" id="fThink"></div>
     <button type="button" class="kbbtn" id="kbBtn" hidden>⌨ Type with the ShelfWise keyboard</button>
+    <button type="button" class="kbbtn" id="lkBtn" hidden>🔗 Already have this without a barcode? Link it</button>
     <label class="f">Name<input id="fName" required autocomplete="off" enterkeyhint="next" placeholder="e.g. Whole milk, 1 gal"></label>
     <div class="sugg" id="fSugg"></div>
     <label class="f">Brand<input id="fBrand" autocomplete="off" enterkeyhint="next" placeholder="Optional"></label>
@@ -730,7 +731,6 @@ function useOne(code){
   const all=itemsFor(code).filter(([,v])=>v.qty>0);
   if(!all.length){
     const known=product(code)||itemsFor(code)[0]?.[1];
-    if(!known&&unlinked().length&&/^\d{8,14}$/.test(code)){offerLink(code,()=>openNew(code,null));return}
     feedback(false);
     result('warn',known?`${known.name} is used up`:'Not in your kitchen yet',known?'Restocking? Add it in one tap.':'Want to add it now?',null,
       [{t:'Add it',ic:'plus',cls:'go',fn:()=>{known?addStock(code,known,perScan,itemsFor(code)[0]?.[1]?.loc||known.storage||loc):openNew(code,null)}}]);
@@ -757,8 +757,8 @@ function handleCode(raw,photo){
   if(mode==='out')return useOne(code);
   const p=product(code)||itemsFor(code)[0]?.[1];
   if(p)return addStock(code,p,perScan,loc,gexp);
-  const fresh=()=>{openNew(code,photo);if(gexp&&ctx){$('fExp').value=gexp;ctx.dateSet=true}};
-  offerLink(code,fresh).then(shown=>{if(!shown)fresh()});
+  openNew(code,photo);
+  if(gexp&&ctx){$('fExp').value=gexp;ctx.dateSet=true}
 }
 function undo(lid){
   const e=S.log[lid];if(!e)return;
@@ -865,7 +865,7 @@ function openNew(code,photo){
   $('sSub').textContent=code?'Barcode '+code+' · name it once and it’s remembered':'Name it once and it’s remembered';
   $('fName').value='';$('fBrand').value='';setSheetLoc(loc);$('fQty').value=perScan;$('fExp').value=addDays(KEEP[loc]);
   $('fDel').hidden=true;think('');$('fSnap').hidden=!(sample&&canImg);setSheetMin(0);$('fZero').hidden=true;$('fSugg').innerHTML='';
-  $('sheet').classList.add('show');swOpenInit(null);
+  $('sheet').classList.add('show');swOpenInit(null);swLinkBtn(code);
   if(photo&&sample&&canImg)identify(photo,code);else if(/^\d{8,14}$/.test(code))fillFromBarcode(code);else setTimeout(()=>$('fName').focus(),80);
 }
 function openEdit(id,dateFirst){
@@ -1181,6 +1181,7 @@ async function fillFromBarcode(code){
   const my=ctx;think('Looking up this barcode…',true);
   const p=await offLookup(code);
   if(ctx!==my)return;
+  swLinkHint(p);
   if(!p){think('Not found online. Type the name once and it’s remembered.');setTimeout(()=>$('fName').focus(),80);return}
   if(!$('fName').value.trim())$('fName').value=p.name;
   if(!$('fBrand').value.trim()&&p.brand)$('fBrand').value=p.brand;
@@ -1389,6 +1390,13 @@ $('lkRows').onclick=e=>{const b=e.target.closest('[data-n]');if(!b||!ctx||ctx.ki
   setTimeout(()=>{handleCode(code);},50)};
 $('lkNew').onclick=()=>{const f=linkNext;closeLink();linkNext=null;if(f)f()};
 $('link').addEventListener('click',e=>{if(e.target===$('link')){closeLink();linkNext=null}});
+/* Optional link button in the new-item form (Dec 22: the automatic pop-up on every scan was too much). */
+const LK_DEFAULT='🔗 Already have this without a barcode? Link it';
+function swLinkBtn(code){const b=$('lkBtn');b.textContent=LK_DEFAULT;b.hidden=!(ctx&&ctx.kind==='new'&&/^\d{8,14}$/.test(code||'')&&unlinked().length)}
+function swLinkHint(off){const b=$('lkBtn');if(b.hidden||!off)return;
+  const best=unlinked().map(v=>[v,Math.max(likeness(v.name+' '+(v.brand||''),off.name+' '+(off.brand||'')),likeness(off.name,v.name))]).sort((a,b)=>b[1]-a[1])[0];
+  if(best&&best[1]>=.5)b.textContent=`🔗 Is this your “${best[0].name}”? Tap to link it`}
+$('lkBtn').onclick=()=>{if(!ctx||ctx.kind!=='new')return;const code=ctx.code;closeSheet();offerLink(code,()=>openNew(code,null))};
 
 /* ---------- open without internet ---------- */
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
@@ -1400,7 +1408,7 @@ const AMT={1:'Full',0.75:'¾ left',0.5:'½ left',0.25:'¼ left'};
 function openTag(v){if(!(v.qty>0))return'';const t=[];if(v.opened)t.push('Opened');if(v.left!=null&&v.left<1)t.push(AMT[v.left]||'');return t.length?`<span class="tag open">${esc(t.join(' · '))}</span>`:''}
 function drawOpen(){for(const b of $('fOpen').children)b.classList.toggle('on',(b.dataset.o==='1')===!!sheetOpened);for(const b of $('fLeft').children)b.classList.toggle('on',+b.dataset.amt===sheetLeft)}
 function swOpenInit(it){
-  const edit=!!(ctx&&ctx.kind==='edit');$('fOpenWrap').hidden=$('fLeftWrap').hidden=!edit;
+  const edit=!!(ctx&&ctx.kind==='edit');if(edit)$('lkBtn').hidden=true;$('fOpenWrap').hidden=$('fLeftWrap').hidden=!edit;
   sheetOpened=edit&&it?it.opened||'':'';sheetLeft=edit&&it&&it.left!=null?it.left:1;drawOpen();
 }
 function swOpenFields(q){const o={};if(q>0&&sheetOpened)o.opened=sheetOpened;if(q>0&&sheetLeft<1)o.left=sheetLeft;return o}
