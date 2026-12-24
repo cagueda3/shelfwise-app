@@ -280,6 +280,8 @@ body.kbon .sheet .panel{padding-bottom:300px}
 .rcard .ra{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.rcard .ra a,.rcard .ra button{font-size:14px;padding:8px 12px;border-radius:12px;text-decoration:none}
 .rbtn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:12px}
 .rmore{margin:14px 0 4px;font-size:14px;color:var(--ink2)}.rmore a{color:var(--basd);font-weight:600}
+
+.safebox{margin:22px 2px 8px;display:flex;flex-direction:column;gap:2px}.safebox .b{width:100%}.safebox .note{margin:6px 2px 0}.safebox .note.due{color:var(--tom)}.safebox .ver{opacity:.8}
 </style>
 </head>
 <body>
@@ -412,6 +414,7 @@ body.kbon .sheet .panel{padding-bottom:300px}
       <div class="pills" id="pills"></div>
     </div>
     <div id="groups"></div>
+    <div class="safebox" id="safeBox"><button type="button" class="b" id="dlCopy">⬇ Download a copy of my kitchen</button><small id="dlNote" class="note"></small><small class="note ver" id="swVer"></small></div>
   </section>
 
   <section class="view" id="v-list">
@@ -472,7 +475,7 @@ body.kbon .sheet .panel{padding-bottom:300px}
 </div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastT"></span><span id="toastA"></span></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="vendor/zxing-0.21.3.min.js" integrity="sha384-BzBxP10ZE72aitqj5UMmUsbKFliP/DZqA8Wq+BNNhlIJDGoEd1tpkMYXOg9+n6sB"></script>
 <script>
 /* ---------- GitHub as the shared database ----------
    All kitchen data lives in one file (data.json) in Rose's PRIVATE data repo.
@@ -498,36 +501,81 @@ async function unlock(kj,pw){
   return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(kj.iv)},k,unb64(kj.ct)));
 }
 const COLS=['items','products','log','list'];
-function connect(token,repo,onAuthFail){
+const HAD='shelfwise-had-data';
+const now=()=>window.__swNow||Date.now();
+const same=(a,b)=>stab(a)===stab(b);
+const stab=o=>JSON.stringify(o===undefined?null:o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.keys(v).sort().reduce((a,x)=>(a[x]=v[x],a),{}):v);
+const SKIP={},GONE={};
+/* Three-way merge of one record: what GitHub has now (srv), what this device started from (base), what it wants (v).
+   Only the fields this device changed are applied; counts are applied as a difference; a change that is already
+   on GitHub (same rev) is never applied twice; a record removed elsewhere is not brought back. */
+const norev=o=>{if(!o)return o;const c={...o};delete c.rev;return c};
+function merge(col,srv,base,v,sent){
+  if(v===null)return srv?null:SKIP;
+  if(srv&&v.rev&&srv.rev===v.rev)return SKIP;
+  if(srv&&!v.rev&&same(norev(srv),v))return SKIP;                   // a change kept by the older version that already arrived
+  const got=srv&&srv.rev&&[].concat(sent||[]).find(x=>x&&x.rev===srv.rev);
+  if(got)base=got;                                                  // an earlier save did arrive; only add what changed since
+  if(!srv)return base?GONE:v;
+  if(!base){if(col==='items'&&typeof srv.qty==='number'&&typeof v.qty==='number')return {...srv,...v,qty:srv.qty+v.qty};return {...srv,...v}}
+  if(same(srv,base))return v;
+  const out={...srv};
+  for(const k of new Set([...Object.keys(v),...Object.keys(base)])){
+    if(k==='qty'||k==='rev'||k==='updated')continue;
+    if(!same(v[k],base[k])){if(v[k]===undefined)delete out[k];else out[k]=v[k]}
+  }
+  if(typeof v.qty==='number'&&typeof base.qty==='number'&&typeof srv.qty==='number')out.qty=Math.max(0,srv.qty+(v.qty-base.qty));
+  else if(!same(v.qty,base.qty))out.qty=v.qty;
+  out.updated=Math.max(+srv.updated||0,+v.updated||0)||v.updated;if(v.rev)out.rev=v.rev;
+  return out;
+}
+function connect(token,repo,onAuthFail,opts={}){
   const url=`https://api.github.com/repos/${repo}/contents/data.json`;
   const hdr={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'};
   let doc=null,sha=null,ops=[],timer=0,committing=false,pulling=null;
   const old=new Set();          // versions we have already replaced; a slow read can still return one
   const subs={};COLS.forEach(c=>subs[c]=[]);
   const empty=()=>({items:{},products:{},log:{},list:{}});
+  const ST=window.SWS={bad:'',failSince:0,gone:[]};
+  const status=()=>{try{opts.onStatus&&opts.onStatus(ST)}catch(e){}};
+  const hadData=()=>{try{return localStorage.getItem(HAD)==='1'}catch(e){return false}};
+  const nItems=d=>d&&d.items?Object.keys(d.items).length:0;
+  // A copy with no items at all, when there were some, is treated as wrong, not as "everything was removed".
+  const tooSmall=(d,ref)=>ref>=5&&nItems(d)===0;
+  const baseline=()=>doc?nItems(doc):(opts.localCount?opts.localCount():0);
   function emit(){for(const c of COLS){const m=doc[c]||{};const snap={metadata:{fromCache:false},docs:Object.keys(m).map(id=>({id,data:()=>JSON.parse(JSON.stringify(m[id]))}))};subs[c].forEach(s=>{try{s.next(snap)}catch(e){console.error(e)}})}}
   function fail(e){COLS.forEach(c=>subs[c].forEach(s=>s.err&&s.err(e)))}
+  const bad=(why)=>{ST.bad=why;status();return Object.assign(new Error(why),{code:'bad'})};
   async function read(){
-    const r=await fetch(url+'?t='+Date.now(),{headers:hdr,cache:'no-store'});
+    let r;try{r=await fetch(url+'?t='+Date.now(),{headers:hdr,cache:'no-store'})}catch(e){throw Object.assign(e,{code:'net'})}
     if(r.status===401){onAuthFail&&onAuthFail();throw Object.assign(new Error('auth'),{code:'auth'})}
-    if(r.status===404)return {d:empty(),sha:null};
-    if(!r.ok)throw new Error('read '+r.status);
+    if(r.status===404){if(hadData()||baseline()>0)throw bad('missing');return {d:empty(),sha:null}}
+    if(!r.ok)throw Object.assign(new Error('read '+r.status),{code:'net'});
     const j=await r.json();
     let text=j.content?dec.decode(unb64(j.content)):null;
     if(text===null||(j.size>0&&!text)){             // over 1 MB: fetch the raw file instead
-      const rr=await fetch(url+'?t='+Date.now(),{headers:{...hdr,Accept:'application/vnd.github.raw'},cache:'no-store'});text=await rr.text()}
-    let d;try{d=JSON.parse(text||'{}')}catch(e){d={}}
+      const rr=await fetch(url+'?t='+Date.now(),{headers:{...hdr,Accept:'application/vnd.github.raw'},cache:'no-store'});
+      if(!rr.ok)throw Object.assign(new Error('raw '+rr.status),{code:'net'});
+      text=await rr.text()}
+    let d;
+    if(!text&&!hadData())d={};
+    else{try{d=JSON.parse(text)}catch(e){throw bad('unreadable')}
+      if(!d||typeof d!=='object'||Array.isArray(d))throw bad('unreadable')}
     for(const c of COLS)if(!d[c]||typeof d[c]!=='object')d[c]={};
+    if(tooSmall(d,baseline()))throw bad('shrink');
+    if(nItems(d)>0)try{localStorage.setItem(HAD,'1')}catch(e){}
     return {d,sha:j.sha};
   }
+  const ok=()=>{if(ST.failSince||ST.bad){ST.failSince=0;ST.bad='';status()}};
+  const netFail=e=>{if(e&&e.code==='net'&&!ST.failSince){ST.failSince=now();status()}else if(e&&e.code==='net')status()};
   async function pull(){
     if(pulling)return pulling;
     pulling=(async()=>{try{
-      const r=await read();
+      const r=await read();ok();
       if(committing||(r.sha&&old.has(r.sha)))return;     // our own newer save is on its way
       if(doc&&r.sha===sha)return;
       doc=r.d;sha=r.sha;emit();
-    }catch(e){if(!doc)fail(e)}finally{pulling=null}})();
+    }catch(e){netFail(e);if(!doc)fail(e)}finally{pulling=null}})();
     return pulling;
   }
   async function commit(){
@@ -537,37 +585,45 @@ function connect(token,repo,onAuthFail){
       let base=doc?JSON.parse(JSON.stringify(doc)):null,bsha=sha;
       for(let tries=0;;tries++){
         if(!base){const r=await read();base=r.d;bsha=r.sha}
+        let n=0;const gone=[];
         for(const o of batch){
-          let v=o.v;
-          // Counts merge: if another device changed this item's count since we last saw it, keep their change and add ours on top.
           const srv=base[o.col][o.id];
-          if(o.col==='items'&&v&&srv&&o.base&&typeof v.qty==='number'&&typeof srv.qty==='number'&&typeof o.base.qty==='number'&&srv.qty!==o.base.qty)
-            v={...v,qty:Math.max(0,srv.qty+(v.qty-o.base.qty))};
-          if(v===null)delete base[o.col][o.id];else base[o.col][o.id]=v}
-        const body={message:`ShelfWise: ${batch.length} change${batch.length>1?'s':''}`,content:b64(enc.encode(JSON.stringify(base))),branch:'main'};
+          const v=merge(o.col,srv,o.base,o.v,o.sent);
+          if(v===SKIP)continue;
+          if(v===GONE){
+            // moved to another place on another device: apply the count change there
+            const tw=o.col==='items'&&o.v&&o.base&&typeof o.v.qty==='number'?Object.entries(base.items).filter(([,x])=>x.code===o.v.code):[];
+            if(tw.length===1){const [tid,t]=tw[0];base.items[tid]={...t,qty:Math.max(0,t.qty+(o.v.qty-o.base.qty)),updated:Date.now()};n++;continue}
+            gone.push(o.v&&o.v.name||o.id);continue}
+          if(v===null)delete base[o.col][o.id];else base[o.col][o.id]=v;n++}
+        if(!n){batch.forEach(o=>o.res());if(gone.length){ST.gone=gone;status()}doc=base;sha=bsha;break}
+        const body={message:`ShelfWise: ${n} change${n>1?'s':''}`,content:b64(enc.encode(JSON.stringify(base))),branch:'main'};
         if(bsha)body.sha=bsha;
-        const r=await fetch(url,{method:'PUT',headers:{...hdr,'Content-Type':'application/json'},body:JSON.stringify(body)});
+        let r;try{r=await fetch(url,{method:'PUT',headers:{...hdr,'Content-Type':'application/json'},body:JSON.stringify(body)})}catch(e){throw Object.assign(e,{code:'net'})}
         if(r.status===401){onAuthFail&&onAuthFail();throw Object.assign(new Error('auth'),{code:'auth'})}
-        if((r.status===409||r.status===422)&&tries<4){base=null;continue}   // someone else saved first: start from theirs
-        if(!r.ok)throw new Error('save '+r.status);
+        // someone else saved first, or the save may have gone through without a reply: start again from GitHub's copy
+        if((r.status===409||r.status===422||r.status>=500)&&tries<4){base=null;if(r.status>=500)await new Promise(z=>setTimeout(z,800*(tries+1)));continue}
+        if(!r.ok)throw Object.assign(new Error('save '+r.status),{code:'net'});
         const j=await r.json();
         if(bsha)old.add(bsha);if(sha)old.add(sha);
-        doc=base;sha=j.content.sha;
+        doc=base;sha=j.content.sha;ok();
+        if(gone.length){ST.gone=gone;status()}
         batch.forEach(o=>o.res());
         break;
       }
-    }catch(e){batch.forEach(o=>o.rej(e))}
-    finally{committing=false;if(doc)emit();if(ops.length)schedule(0)}
+    }catch(e){netFail(e);batch.forEach(o=>o.rej(e))}
+    finally{committing=false;if(doc)setTimeout(emit,0);if(ops.length)schedule(0)}   // after the app has cleared what it was waiting on
   }
   function schedule(ms){clearTimeout(timer);timer=setTimeout(commit,ms)}
-  function write(path,v){
+  function write(path,v,o){
     const i=path.indexOf('/'),col=path.slice(0,i),id=path.slice(i+1);
     return new Promise((res,rej)=>{
       // a newer change to the same thing replaces the older one, keeping what it was based on
-      const prev=ops.find(o=>o.col===col&&o.id===id);
-      const b=prev?prev.base:(doc&&doc[col]&&doc[col][id]?JSON.parse(JSON.stringify(doc[col][id])):null);
-      ops=ops.filter(o=>!(o.col===col&&o.id===id&&(o.res(),true)));
-      ops.push({col,id,v:v===undefined?null:v,base:b,res,rej});schedule(600)});
+      const prev=ops.find(x=>x.col===col&&x.id===id);
+      const b=prev?prev.base:(o&&'base' in o)?o.base:(doc&&doc[col]&&doc[col][id]?JSON.parse(JSON.stringify(doc[col][id])):null);
+      const sent=prev?prev.sent:(o&&o.sent)||null;
+      ops=ops.filter(x=>!(x.col===col&&x.id===id&&(x.res(),true)));
+      ops.push({col,id,v:v===undefined?null:v,base:b,sent,res,rej});schedule(600)});
   }
   setInterval(()=>{if(!document.hidden)pull()},20000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
@@ -575,13 +631,19 @@ function connect(token,repo,onAuthFail){
   addEventListener('focus',()=>pull());
   let started=false;
   return {
-    doc:path=>({set:v=>write(path,JSON.parse(JSON.stringify(v))),delete:()=>write(path,null)}),
+    doc:path=>({set:(v,o)=>write(path,JSON.parse(JSON.stringify(v)),o),delete:o=>write(path,null,o)}),
     collection:col=>({onSnapshot(next,err){subs[col].push({next,err});if(doc){emit()}else if(!started){started=true;pull()}return ()=>{}}}),
     pull
   };
 }
-return {TOKEN,REPO,lock,unlock,connect};
+return {TOKEN,REPO,lock,unlock,connect,merge};
 })();
+
+/* ---------- a key GitHub stopped accepting ---------- */
+async function swKeyHash(t){const h=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)));return [...h.slice(0,12)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function swIsDeadKey(t){try{const d=localStorage.getItem('shelfwise-dead-key');if(!d)return false;if(d===await swKeyHash(t))return true;localStorage.removeItem('shelfwise-dead-key');return false}catch(e){return false}}
+async function swKeyWorks(t,repo){try{const r=await fetch('https://api.github.com/repos/'+repo,{headers:{Authorization:'Bearer '+t,Accept:'application/vnd.github+json'},cache:'no-store'});if(r.ok){localStorage.removeItem('shelfwise-dead-key');return true}}catch(e){}return false}
+async function swKeyDead(t){try{localStorage.setItem('shelfwise-dead-key',await swKeyHash(t));localStorage.removeItem(SWG.TOKEN)}catch(e){}location.reload()}
 
 /* ---------- the password screen ---------- */
 function swGate(){
@@ -595,7 +657,9 @@ function swGate(){
     if(kj&&!location.hash.includes('setup')){
       $g('#gLock').hidden=false;$g('#gSetup').hidden=true;
       $g('#gLock').onsubmit=async e=>{e.preventDefault();const m=$g('#gMsg');m.textContent='Unlocking…';
-        try{const t=await SWG.unlock(kj,$g('#gPw').value);m.textContent='';ok(t,kj.repo)}
+        try{const t=await SWG.unlock(kj,$g('#gPw').value);
+          if(await swIsDeadKey(t)&&!(await swKeyWorks(t,kj.repo))){m.textContent='This GitHub key no longer works. Your unsaved changes are safe on this device. Ask Claude to make you a new key.';return}
+          m.textContent='';ok(t,kj.repo)}
         catch(err){m.textContent='That password didn’t work. Try again.';$g('#gPw').select()}};
       setTimeout(()=>$g('#gPw').focus(),100);
     }else{
@@ -656,7 +720,7 @@ const pending={},busy={};
 const stable=o=>JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.keys(v).sort().reduce((a,x)=>(a[x]=v[x],a),{}):v);
 function saveCache(){try{localStorage.setItem(CACHE,JSON.stringify({S,pending}))}catch(e){}}
 function persist(){if(store==='local'){try{localStorage.setItem('shelfwise',JSON.stringify(S))}catch(e){}}else saveCache()}
-function write1(path,v){const ref=db.doc(path);return v===null?ref.delete():ref.set(v)}
+function write1(path,v,b,sent){const ref=db.doc(path),o={base:b==null?null:JSON.parse(b),sent:sent||null};return v===null?ref.delete(o):ref.set(v,o)}
 let rt=0,rdelay=2000;
 function retryLater(){if(rt)return;rt=setTimeout(()=>{rt=0;rdelay=Math.min(rdelay*2,60000);flushAll()},rdelay);syncLabel()}
 function flushAll(){for(const p in pending)if(!pending[p].replay)flush(p)}
@@ -664,17 +728,19 @@ async function flush(path){
   if(busy[path]||store!=='cloud')return;busy[path]=true;
   try{while(path in pending&&!pending[path].replay){
     const e=pending[path],v=e.v;
-    try{await write1(path,v)}
+    try{await write1(path,v,e.base,e.sent)}
     catch(err){
       if(err&&err.code==='quota_exceeded'){delete pending[path];saveCache();result('warn','Storage is full','Remove some old items, then try again.');break}
+      if(v&&v.rev)e.sent=[].concat(e.sent||[],[v]).slice(-6);saveCache();   // it may have arrived; the next try only adds what changed since
       retryLater();break}
     rdelay=2000;
-    if(pending[path]===e&&e.v===v){delete pending[path];saveCache()}else if(pending[path]===e)e.base=stable(v??null);
+    if(pending[path]===e&&e.v===v){delete pending[path];saveCache()}else if(pending[path]===e){e.base=stable(v??null);delete e.sent}
   }}
   finally{busy[path]=false;syncLabel()}
 }
 function put(col,id,data){
   const path=col+'/'+id,prev=S[col][id];
+  if(data&&col!=='log')data={...data,rev:uid()};   // marks this exact change, so it is never saved twice
   if(data===null)delete S[col][id];else S[col][id]=data;
   render();
   if(store==='local'){persist();return}
@@ -690,7 +756,10 @@ function syncLabel(){
   const n=Object.keys(pending).length;
   if(store==='local')return setSync(false,'This device only');
   if(store==='wait')return setSync(false,n?'Will save when connected':'Connecting');
+  if(window.SWS&&SWS.bad)return setSync(false,'Paused · data file looks wrong');
   if(n)return setSync(false,rt?'Not saved yet':'Saving');
+  const st=window.SWS||{};
+  if(st.failSince&&swNow()-st.failSince>45e3)return setSync(false,'Can’t reach GitHub since '+new Date(st.failSince).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));
   setSync(fresh===ALLBITS,fresh===ALLBITS?'Synced':'Connecting');
 }
 addEventListener('online',()=>{rdelay=2000;flushAll()});
@@ -698,7 +767,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)flushAll()
 // Show what this device last saw right away, while the database connects.
 try{const c=JSON.parse(localStorage.getItem(CACHE)||'null');
   if(c&&c.S){for(const k of ['items','products','log','list'])if(c.S[k])S[k]=c.S[k];
-    for(const p in c.pending||{})if(c.pending[p]&&'base' in c.pending[p])pending[p]={base:c.pending[p].base,v:c.pending[p].v??null,replay:true}}}catch(e){}
+    for(const p in c.pending||{})if(c.pending[p]&&'base' in c.pending[p])pending[p]={base:c.pending[p].base,v:c.pending[p].v??null,sent:c.pending[p].sent||null,replay:true}}}catch(e){}
 
 /* ---------- core actions ---------- */
 const product=code=>S.products[keyOf(code)];
@@ -1279,7 +1348,7 @@ new MutationObserver(()=>{
   const ex=$('fExp'),M=$('fExpM'),D=$('fExpD'),Y=$('fExpY');
   const desc=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
   const y0=new Date().getFullYear();
-  const opt=(v,t)=>`<option value="${v}">${t}</option>`;
+  const opt=(v,t)=>`<option value="${esc(v)}">${esc(t)}</option>`;
   M.innerHTML=opt('','mm')+Array.from({length:12},(_,i)=>opt(pad(i+1),pad(i+1))).join('');
   D.innerHTML=opt('','dd')+Array.from({length:31},(_,i)=>opt(pad(i+1),pad(i+1))).join('');
   const years=v=>{const ys=new Set();for(let y=y0-1;y<=y0+8;y++)ys.add(y);if(v)ys.add(+v);Y.innerHTML=opt('','yyyy')+[...ys].sort().map(y=>opt(y,y)).join('')};
@@ -1382,7 +1451,7 @@ async function offerLink(code,onNew){
   const off=await offLookup(code);if(!ctx||ctx.kind!=='link'||ctx.code!==code)return true;
   const scored=c.map(v=>[v,off?Math.max(likeness(v.name+' '+(v.brand||''),off.name+' '+(off.brand||'')),likeness(off.name,v.name)):0]).sort((a,b)=>b[1]-a[1]||a[0].name.localeCompare(b[0].name));
   $('lkSub').textContent=off?`Online it's called “${off.name}${off.brand?' ('+off.brand+')':''}”. Is it one of these?`:'This barcode is new. If it belongs to one of these, tap it and ShelfWise will remember it.';
-  $('lkRows').innerHTML=scored.map(([v,s],i)=>`<li class="${i===0&&s>=.34?'best':''}"><button type="button" data-n="${esc(v.code)}"><div><b>${esc(v.name)}</b><small>${esc(v.brand||'')}${v.brand?' · ':''}${esc(LOCNAME[v.loc]||v.loc)} · ${v.qty} left</small></div></button></li>`).join('');
+  $('lkRows').innerHTML=scored.map(([v,s],i)=>`<li class="${i===0&&s>=.34?'best':''}"><button type="button" data-n="${esc(v.code)}"><div><b>${esc(v.name)}</b><small>${esc(v.brand||'')}${v.brand?' · ':''}${esc(LOCNAME[v.loc]||v.loc)} · ${esc(v.qty)} left</small></div></button></li>`).join('');
   linkNext=onNew;return true;
 }
 $('lkRows').onclick=e=>{const b=e.target.closest('[data-n]');if(!b||!ctx||ctx.kind!=='link')return;const code=ctx.code,n=b.dataset.n;closeLink();
@@ -1467,15 +1536,19 @@ async function openRecipes(){
       return {m,got,need,total:got.length+need.length}}).sort((a,b)=>a.need.length-b.need.length||b.got.length-a.got.length);
     window.__recipes=scored;
     const names=(scored[0]&&scored[0].got.length?scored[0].got:[...have.values()].map(v=>v.ing)).slice(0,2);
-    body.innerHTML=scored.map((r,i)=>`<div class="rcard"><img src="${esc(r.m.strMealThumb)}/preview" alt="" loading="lazy" onerror="this.src='${esc(r.m.strMealThumb)}'"><div class="rt"><b>${esc(r.m.strMeal)}</b>
+    body.innerHTML=scored.map((r,i)=>`<div class="rcard">${mealPic(r.m.strMealThumb)?`<img src="${esc(mealPic(r.m.strMealThumb))}/preview" data-full="${esc(mealPic(r.m.strMealThumb))}" alt="" loading="lazy">`:''}<div class="rt"><b>${esc(r.m.strMeal)}</b>
       <small>${esc([r.m.strArea,r.m.strCategory].filter(Boolean).join(' · '))}</small>
       <small class="have">You have ${r.got.length} of ${r.total}: ${esc(r.got.slice(0,5).join(', '))}</small>
       ${r.need.length?`<small class="need">You'd need: ${esc(r.need.join(', '))}</small>`:'<small class="have">You have everything!</small>'}
-      <div class="ra"><a class="b pri" href="${esc(r.m.strSource||('https://www.themealdb.com/meal/'+r.m.idMeal))}" target="_blank" rel="noopener">Open recipe</a>${r.m.strYoutube?`<a class="b" href="${esc(r.m.strYoutube)}" target="_blank" rel="noopener">Video</a>`:''}${r.need.length?`<button type="button" class="b" data-need="${i}">Add ${r.need.length} to list</button>`:''}</div></div></div>`).join('')+
+      <div class="ra"><a class="b pri" href="${esc(webLink(r.m.strSource)||('https://www.themealdb.com/meal/'+encodeURIComponent(r.m.idMeal)))}" target="_blank" rel="noopener">Open recipe</a>${webLink(r.m.strYoutube)?`<a class="b" href="${esc(webLink(r.m.strYoutube))}" target="_blank" rel="noopener">Video</a>`:''}${r.need.length?`<button type="button" class="b" data-need="${i}">Add ${r.need.length} to list</button>`:''}</div></div></div>`).join('')+
       `<p class="rmore">Want the highest-rated ones? <a href="https://www.allrecipes.com/search?q=${encodeURIComponent(names.slice(0,2).join(' '))}" target="_blank" rel="noopener">See top-rated recipes with ${esc(names.slice(0,2).join(' and '))} on Allrecipes ›</a></p>`;
   }catch(e){body.innerHTML='<p class="note">Couldn’t reach the recipe site. Check your internet and try again.</p>'}
   finally{recipeBusy=false}
 }
+// Recipe pictures: only from TheMealDB's own picture address; links: only ordinary web links (Dec 24 security fix).
+function mealPic(u){u=String(u||'');return /^https:\/\/www\.themealdb\.com\/images\/[\w\/.-]+$/.test(u)?u:''}
+function webLink(u){u=String(u||'').trim();try{const x=new URL(u);return x.protocol==='https:'||x.protocol==='http:'?x.href:''}catch(e){return ''}}
+$('rBody').addEventListener('error',e=>{const im=e.target;if(im.tagName==='IMG'&&im.dataset.full&&!im.dataset.tried){im.dataset.tried='1';im.src=im.dataset.full}},true);
 $('rBody').onclick=e=>{const b=e.target.closest('[data-need]');if(!b)return;const r=(window.__recipes||[])[+b.dataset.need];if(!r)return;
   const on=new Set(Object.values(S.list).map(v=>String(v.name).toLowerCase()));let n=0;
   for(const x of r.need)if(!on.has(x.toLowerCase())){put('list','m-'+uid(),{name:x,added:Date.now(),note:r.m.strMeal});n++}
@@ -1483,6 +1556,29 @@ $('rBody').onclick=e=>{const b=e.target.closest('[data-need]');if(!b)return;cons
 $('rClose').onclick=()=>$('recipes').classList.remove('show');
 $('recipes').addEventListener('click',e=>{if(e.target===$('recipes'))$('recipes').classList.remove('show')});
 $('rOpen').onclick=openRecipes;$('rOpen2').onclick=openRecipes;
+
+/* ---------- sync status (Dec 24) ---------- */
+function swNow(){return window.__swNow||Date.now()}
+function swStatus(st){syncLabel();
+  if(st&&st.gone&&st.gone.length){const g=st.gone.splice(0);result('warn',g.length>1?g.length+' items were removed on another device':g[0]+' was removed on another device','Your change to it was not saved.')}}
+setInterval(()=>{if(window.SWS&&window.SWS.failSince)syncLabel()},15000);
+
+/* ---------- download a copy + version (Dec 24) ---------- */
+const SW_VERSION='2026-12-24';
+const LASTCOPY='shelfwise-last-copy';
+function dlNote(){const el=$('dlNote');if(!el)return;let t=0;try{t=+localStorage.getItem(LASTCOPY)||0}catch(e){}
+  const old=!t||swNow()-t>30*864e5;
+  el.textContent=t?('Last copy saved on this device: '+new Date(t).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'})+(old?' · time for a fresh one':'')):'Keep a copy somewhere safe, like Files or email. Once a month is plenty.';
+  el.classList.toggle('due',!!t&&old)}
+$('dlCopy').onclick=()=>{
+  const day=new Date().toISOString().slice(0,10);
+  const data={app:'ShelfWise',version:SW_VERSION,saved:new Date().toISOString(),items:S.items,products:S.products,log:S.log,list:S.list};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download='shelfwise-copy-'+day+'.json';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+  try{localStorage.setItem(LASTCOPY,String(swNow()))}catch(e){}dlNote();
+  result('in','Copy saved','Find it in Downloads or Files ('+Object.keys(S.items).length+' items).')};
+$('swVer').textContent='ShelfWise version '+SW_VERSION;dlNote();
 
 /* ---------- start up ---------- */
 function goLocal(){
@@ -1496,16 +1592,15 @@ function goLocal(){
 render();syncLabel();
 (async()=>{
   const a=await swGate();
-  const d=SWG.connect(a.token,a.repo,()=>{try{localStorage.removeItem(SWG.TOKEN)}catch(e){}location.reload()});
+  const d=SWG.connect(a.token,a.repo,()=>swKeyDead(a.token),{localCount:()=>Object.keys(S.items).length,onStatus:swStatus});
   db=d;store='cloud';syncLabel();const cols=['items','products','log','list'];
   cols.forEach((col,i)=>db.collection(col).onSnapshot(snap=>{
     const m={};for(const s of snap.docs)m[s.id]=s.data();
     const first=!snap.metadata.fromCache&&!(fresh&1<<i);
     if(first){
-      // Changes kept from before: save them only if nobody changed that thing elsewhere since.
+      // Changes kept from before: save them now, on top of anything that changed elsewhere since.
       for(const p in pending)if(pending[p].replay&&p.startsWith(col+'/')){
-        const sv=stable(m[p.slice(col.length+1)]??null);
-        if(sv===pending[p].base)pending[p].replay=false;else delete pending[p];
+        pending[p].replay=false;   // merged with what changed elsewhere, never dropped
       }
       fresh|=1<<i;
     }
@@ -1513,7 +1608,7 @@ render();syncLabel();
     S[col]=m;saveCache();render();
     if(first)for(const p in pending)if(p.startsWith(col+'/'))flush(p);
     syncLabel();
-  },()=>setSync(false,'Sync paused')));
+  },()=>{if(window.SWS&&(SWS.bad||SWS.failSince))syncLabel();else setSync(false,'Sync paused')}));
 })();
 (async()=>{
   try{const s=window.claude&&await window.claude.use('sample');if(!s)return;sample=s;
