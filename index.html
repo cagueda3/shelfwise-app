@@ -48,6 +48,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .logo{width:min(80vw,330px);height:min(80vw,330px);display:block;-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent),linear-gradient(180deg,transparent,#000 6%,#000 94%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent),linear-gradient(180deg,transparent,#000 6%,#000 94%,transparent);mask-composite:intersect}
 .top .sync{position:absolute;top:calc(8px + env(safe-area-inset-top));right:4px;z-index:2;background:rgba(0,0,0,.28);color:#e9f3ea;box-shadow:none;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 @media (min-width:800px){.logo{width:340px;height:340px}.top h1.brandh{margin-bottom:10px}}
+@media (max-width:799px){.logo{width:min(46vw,180px);height:min(46vw,180px)}.top h1.brandh{padding-top:calc(30px + env(safe-area-inset-top));padding-bottom:6px}}
 .top h1{font-size:24px;font-weight:800;flex:1}
 .sync{font-size:13px;font-weight:600;color:var(--ink2);display:flex;align-items:center;gap:7px;background:var(--surf);border-radius:999px;padding:7px 12px;box-shadow:var(--sh1);white-space:nowrap}
 .sync i{width:8px;height:8px;border-radius:50%;background:var(--amb)}
@@ -282,6 +283,22 @@ body.kbon .sheet .panel{padding-bottom:300px}
 .rmore{margin:14px 0 4px;font-size:14px;color:var(--ink2)}.rmore a{color:var(--basd);font-weight:600}
 
 .safebox{margin:22px 2px 8px;display:flex;flex-direction:column;gap:2px}.safebox .b{width:100%}.safebox .note{margin:6px 2px 0}.safebox .note.due{color:var(--tom)}.safebox .ver{opacity:.8}
+/* Stage 2 */
+.toast{flex-wrap:wrap;width:calc(100% - 24px);padding:10px 10px 10px 16px}.toast #toastT{flex:1 1 100%;min-width:0;white-space:normal;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.toast #toastA{display:flex;gap:6px;flex-wrap:wrap}
+.addnote{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 2px;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,#fff 22%,transparent);color:inherit;font-size:15px}
+.addnote span{flex:1 1 100%}.addnote .b{min-height:44px}
+.hero.toss{box-shadow:0 0 0 4px #c7381f inset}
+.sweep,.stocksug{background:var(--surf);border-radius:18px;padding:14px;margin:0 0 12px;box-shadow:var(--sh1,0 1px 3px rgba(0,0,0,.08))}
+.sweep .swh,.stocksug .swh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-bottom:6px}.swh b{font-size:17px}.swh small{flex:1 1 100%;color:var(--ink3);font-size:15px}
+.sweep ul,.stocksug ul{list-style:none;margin:0;padding:0}
+.sweep li,.stocksug li{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid color-mix(in srgb,var(--ink) 10%,transparent)}
+.sweep li .nm,.stocksug li .nm{flex:1;min-width:0}.sweep li small,.stocksug li small{display:block;color:var(--ink3);font-size:14px}
+.sweep li .b,.stocksug li .b{min-height:44px;padding:0 12px}
+.swa{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.swa .b{min-height:44px}
+.safebox #cardsLink{margin-top:10px;text-align:center;justify-content:center}
+.addnote[hidden]{display:none}
+.swbar{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;border:0;background:transparent;color:inherit;font:inherit;min-height:44px;padding:0;text-align:left;cursor:pointer}.swbar b{font-size:16px}.swbar span{color:var(--ink3);font-size:15px}
+.sweep:has(.swbar){padding:6px 14px}
 </style>
 </head>
 <body>
@@ -377,6 +394,7 @@ body.kbon .sheet .panel{padding-bottom:300px}
 
   <div class="panes">
   <section class="view on" id="v-scan">
+    <div class="sweep" id="sweep" hidden></div>
     <div class="week" id="week" hidden></div>
     <button type="button" class="b rbtn" id="rOpen2" style="margin:0 0 12px">🍳 What can I make with what I have?</button>
     <div class="hero" id="hero">
@@ -414,11 +432,12 @@ body.kbon .sheet .panel{padding-bottom:300px}
       <div class="pills" id="pills"></div>
     </div>
     <div id="groups"></div>
-    <div class="safebox" id="safeBox"><button type="button" class="b" id="dlCopy">⬇ Download a copy of my kitchen</button><small id="dlNote" class="note"></small><small class="note ver" id="swVer"></small></div>
+    <div class="safebox" id="safeBox"><button type="button" class="b" id="dlCopy">⬇ Download a copy of my kitchen</button><small id="dlNote" class="note"></small><a class="b" id="cardsLink" href="cards.html" target="_blank" rel="noopener">🖨 Print Using / Adding scan cards</a><small class="note ver" id="swVer"></small></div>
   </section>
 
   <section class="view" id="v-list">
     <h2 class="wtitle">Shopping list</h2>
+    <div class="stocksug" id="stockSug" hidden></div>
     <p class="note">Things you use up land here by themselves. Tap Bought when they’re home again.</p>
     <form class="srch ladd" id="lAdd"><svg class="i"><use href="#i-plus"/></svg><input id="lIn" placeholder="Add something to buy" autocomplete="off" enterkeyhint="done" aria-label="Add something to buy"><button class="b pri" id="lAddB">Add</button></form>
     <div class="card" style="margin-top:12px"><ul class="rows" id="lRows"></ul></div>
@@ -456,7 +475,7 @@ body.kbon .sheet .panel{padding-bottom:300px}
     <div class="f" id="fOpenWrap" hidden>Opened?<div class="segs two2" id="fOpen"><button type="button" data-o="0">Not yet</button><button type="button" data-o="1">Opened</button></div></div>
     <div class="f" id="fLeftWrap" hidden>How much is left<div class="segs four" id="fLeft"><button type="button" data-amt="1">Full</button><button type="button" data-amt="0.75">¾</button><button type="button" data-amt="0.5">½</button><button type="button" data-amt="0.25">¼</button></div></div>
     <div class="f">Add to shopping list when down to<div class="segs" id="fMin"><button type="button" data-m="0">0 left</button><button type="button" data-m="1">1 left</button><button type="button" data-m="2">2 left</button></div></div>
-    <div class="zero" id="fZero" hidden><button type="button" class="b" data-z="out"><svg class="i"><use href="#i-check"/></svg>Finished it</button><button type="button" class="b" data-z="toss"><svg class="i"><use href="#i-x"/></svg>Tossed it</button></div>
+    <div class="zero" id="fZero" hidden><button type="button" class="b" data-z="one" id="fOne"><svg class="i"><use href="#i-minus"/></svg>Used one</button><button type="button" class="b" data-z="out" id="fAll"><svg class="i"><use href="#i-check"/></svg>Finished it</button><button type="button" class="b" data-z="toss"><svg class="i"><use href="#i-x"/></svg>Tossed it</button></div>
     <div class="sacts">
       <button type="button" class="b" id="fCancel">Cancel</button>
       <button type="button" class="b red" id="fDel" hidden>Remove</button>
@@ -792,11 +811,11 @@ function useItem(id,n=perScan,kind='out'){
   const it=S.items[id];if(!it||it.qty<=0)return;n=Math.min(n,it.qty);
   const nv={...it,qty:it.qty-n,updated:Date.now()};delete nv.opened;delete nv.left;   // the opened one is the one that got used
   put('items',id,nv);const lid=logIt(kind,nv,id,-n);syncList(it.code);
-  feedback(true);
+  feedback(true,'out');
   const onList=!!S.list[listKey(it.code)];
-  result('out',`${kind==='toss'?'Tossed':'Used'} ${n} · ${it.name}`,nv.qty?`${nv.qty} left in the ${LOCNAME[it.loc].toLowerCase()}${onList?' · on your shopping list':''}`:'That was the last one. It’s on your shopping list.',lid);
+  result('out',`${kind==='toss'?'Tossed':'Used'} ${n} · ${it.name}`,nv.qty?`${nv.qty} left in the ${LOCNAME[it.loc].toLowerCase()}${onList?' · on your shopping list':''}`:'That was the last one. It’s on your shopping list.',lid,[{t:'I added it',ic:'plus',fn:()=>{undo(lid);addStock(it.code,it,n,it.loc)}}]);
 }
-function useOne(code){
+function useOne(code,kind='out',n=perScan){
   const all=itemsFor(code).filter(([,v])=>v.qty>0);
   if(!all.length){
     const known=product(code)||itemsFor(code)[0]?.[1];
@@ -806,9 +825,9 @@ function useOne(code){
     return;
   }
   all.sort(([,a],[,b])=>(b.loc===loc)-(a.loc===loc)||(a.exp||'9999').localeCompare(b.exp||'9999'));
-  useItem(all[0][0]);
+  useItem(all[0][0],n,kind);
 }
-function addStock(code,info,qty,l,exp){
+function addStock(code,info,qty,l,exp,alt){
   const id=itemId(code,l);const cur=S.items[id];const p=product(code)||{};
   const est=addDays(p.shelfDays||KEEP[l]);
   const keep=!exp&&cur&&cur.qty>0&&cur.exp&&cur.exp<est;
@@ -816,16 +835,18 @@ function addStock(code,info,qty,l,exp){
   const nv={code,name:info.name,brand:info.brand||'',loc:l,qty:(cur?cur.qty:0)+qty,exp:e,expSrc:src,updated:Date.now(),added:cur?.added||Date.now()};
   if(cur&&cur.min)nv.min=cur.min;
   put('items',id,nv);const lid=logIt('in',nv,id,qty);syncList(code);
-  feedback(true);
-  result('in',`Added ${qty} · ${nv.name}`,`${nv.qty} in the ${LOCNAME[l].toLowerCase()} · use by ${useBy(nv)}`,lid,[{t:'Date',ic:'edit',fn:()=>openEdit(id,true)}]);
+  feedback(true,'in');const bn=swBoughtNote(code);swMarkAdd();
+  result('in',`Added ${qty} · ${nv.name}${alt?' → '+LOCNAME[l]:''}`,`${nv.qty} in the ${LOCNAME[l].toLowerCase()} · use by ${useBy(nv)}${bn}`,lid,swAddActs(code,id,lid,qty,alt));
 }
 function handleCode(raw,photo){
+  if(swModeCard(raw))return;
   const g=parseGS1(raw),gexp=g&&g.exp||'';if(g)raw=g.code;
   const code=norm(raw);if(!code)return;
   if(!photo&&twiceGuard(code))return;
+  if(swTossNext){swTossNext=false;swTossUI();return useOne(code,'toss')}
   if(mode==='out')return useOne(code);
   const p=product(code)||itemsFor(code)[0]?.[1];
-  if(p)return addStock(code,p,perScan,loc,gexp);
+  if(p){const h=swHome(code);return addStock(code,p,perScan,h,gexp,h!==loc?loc:null)}   // a known item goes back where it lives
   openNew(code,photo);
   if(gexp&&ctx){$('fExp').value=gexp;ctx.dateSet=true}
 }
@@ -834,7 +855,7 @@ function undo(lid){
   let tid=e.itemId;if(!S.items[tid]){const alt=itemsFor(e.code)[0];if(alt)tid=alt[0]}  // item was moved: undo where it is now
   const it=S.items[tid];
   if(!it&&e.delta>0){del('log',lid);if(lastRes===lid){$('res').classList.remove('show');lastRes=null}return}
-  const base=it||{code:e.code,name:e.name,brand:'',loc:e.loc,qty:0,exp:'',added:Date.now()};
+  const base=it||(e.item?{...e.item,qty:0}:{code:e.code,name:e.name,brand:'',loc:e.loc,qty:0,exp:'',added:Date.now()});
   put('items',tid,{...base,qty:Math.max(0,base.qty-e.delta),updated:Date.now()});
   del('log',lid);syncList(e.code);
   if(lastRes===lid){$('res').classList.remove('show');lastRes=null}
@@ -849,22 +870,26 @@ function result(kind,title,sub,lid,extra){
   resActs=[...(extra||[])];if(lid)resActs.unshift({t:'Undo',ic:'undo',fn:()=>undo(lid)});
   let h=resActs.map((a,i)=>`<button class="b ${a.cls||''}" data-a="${i}">${ico(a.ic)}${esc(a.t)}</button>`).join('');
   if(usedCam&&kind!=='warn')h+=`<label class="b pri">${ico('cam')}Next<input type="file" accept="image/*" capture="environment" hidden data-cam></label>`;
-  $('resA').innerHTML=h;lastRes=lid||null;
+  $('resA').innerHTML=h;lastRes=lid||null;window.__resAt=Date.now();
   r.style.animation='none';void r.offsetWidth;r.style.animation='';
-  if(!wideQ.matches&&tab!=='scan'&&kind!=='warn')toast(title,resActs.slice(0,2));
+  // Always let her see what a scan did: a pop-up on the phone when the card is out of sight; scroll it into view on the iPad.
+  const rb=r.getBoundingClientRect();
+  if(!wideQ.matches){if(tab!=='scan'||rb.top<0||rb.bottom>innerHeight)toast(title,resActs.slice(0,2))}
+  else if(rb.bottom>innerHeight||rb.top<0)r.scrollIntoView({block:'nearest',behavior:'smooth'});
 }
 let toastT=0,toastActs=[];
 function toast(t,acts){toastActs=acts||[];$('toastT').textContent=t;
   $('toastA').innerHTML=toastActs.map((a,i)=>`<button class="b" data-t="${i}">${esc(a.t)}</button>`).join('');
   $('toast').classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('show'),4500)}
 $('toastA').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b){const a=toastActs[+b.dataset.t];$('toast').classList.remove('show');if(a)a.fn()}});
-$('resA').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b){const a=resActs[+b.dataset.a];if(a)a.fn()}});
+$('resA').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&Date.now()-(window.__resAt||0)<450)return;if(b){   // a double tap must not hit the next card's buttons
+const a=resActs[+b.dataset.a];if(a)a.fn()}});
 $('resA').addEventListener('change',e=>{if(e.target.matches('[data-cam]'))onPhoto(e)});
 let ac=null;
-function feedback(ok){
+function feedback(ok,kind){
   const h=$('hero');h.classList.remove('flash');void h.offsetWidth;if(ok)h.classList.add('flash');
   try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();const t=ac.currentTime;const o=ac.createOscillator(),g=ac.createGain();
-    o.type='sine';o.frequency.setValueAtTime(ok?1046:240,t);if(ok)o.frequency.setValueAtTime(1318,t+.06);
+    o.type='sine';const up=kind!=='out';o.frequency.setValueAtTime(ok?(up?1046:1318):240,t);if(ok)o.frequency.setValueAtTime(up?1318:784,t+.07);   // Adding goes up, Using goes down
     g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.09,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+(ok?.16:.3));
     o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+.32)}catch(e){}
 }
@@ -904,7 +929,7 @@ showTab('scan');
 let ctx=null,sheetLoc='fridge';
 let sheetMin=0;function setSheetMin(m){sheetMin=m;for(const b of $('fMin').children)b.classList.toggle('on',+b.dataset.m===m)}
 $('fMin').onclick=e=>{const b=e.target.closest('[data-m]');if(b)setSheetMin(+b.dataset.m)};
-$('fZero').onclick=e=>{const b=e.target.closest('[data-z]');if(!b||!ctx||ctx.kind!=='edit')return;const id=ctx.id,it=S.items[id];closeSheet();if(it&&it.qty>0)useItem(id,it.qty,b.dataset.z)};
+$('fZero').onclick=e=>{const b=e.target.closest('[data-z]');if(!b||!ctx||ctx.kind!=='edit')return;const id=ctx.id,it=S.items[id];closeSheet();if(it&&it.qty>0)b.dataset.z==='one'?useItem(id,1,'out'):useItem(id,it.qty,b.dataset.z)};
 const STOP=new Set(['oz','fl','lb','lbs','ct','count','pk','pack','gal','ml','kg','the','and','of','in','with','for']);
 const words=s=>String(s||'').toLowerCase().split(/[^a-z]+/).filter(w=>w.length>1&&!STOP.has(w));
 function lookalikes(name,brand){
@@ -942,7 +967,7 @@ function openEdit(id,dateFirst){
   ctx={kind:'edit',id};
   $('sTitle').textContent=it.name;$('sSub').textContent=String(it.code).startsWith('n:')?'No barcode':'Barcode '+it.code;
   $('fName').value=it.name;$('fBrand').value=it.brand||'';setSheetLoc(it.loc);$('fQty').value=it.qty;$('fExp').value=it.exp||'';
-  $('fDel').hidden=false;$('fDel').textContent='Remove';$('fDel').dataset.sure='';think('');$('fSnap').hidden=true;setSheetMin(it.min||0);$('fZero').hidden=!(it.qty>0);$('fSugg').innerHTML='';
+  $('fDel').hidden=false;$('fDel').textContent='Remove';$('fDel').dataset.sure='';think('');$('fSnap').hidden=true;setSheetMin(it.min||0);$('fZero').hidden=!(it.qty>0);swZero(it);$('fSugg').innerHTML='';
   $('sheet').classList.add('show');swOpenInit(it);
   if(dateFirst)setTimeout(()=>$('fQuick').scrollIntoView({block:'nearest'}),100);
 }
@@ -954,6 +979,7 @@ $('pick').addEventListener('click',e=>{if(e.target.id==='pick')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&ctx)closeSheet()});
 $('fDel').onclick=()=>{if(!ctx||ctx.kind!=='edit')return;
   if($('fDel').dataset.sure!=='1'){$('fDel').dataset.sure='1';$('fDel').textContent='Tap to confirm';return}
+  {const it=S.items[ctx.id];if(it&&it.qty>0){const l=logIt('rm',{...it},ctx.id,-it.qty);put('log',l,{...S.log[l],item:{...it}})}}   // Remove is recorded too, so it can be undone from History
   del('items',ctx.id);closeSheet()};
 $('form').onsubmit=e=>{
   e.preventDefault();const c=ctx;if(!c)return;
@@ -1040,7 +1066,7 @@ $('lRows').onclick=e=>{
   const its=itemsFor(v.code),it=its[0]&&its[0][1],p=product(v.code)||it||v;
   const l=(it&&it.loc)||p.storage||v.loc||loc;
   const n=Math.max(1,((it&&it.min)||0)+1-its.reduce((s,[,x])=>s+(x.qty||0),0));
-  addStock(v.code,{name:p.name||v.name,brand:p.brand||v.brand},n,l,'');
+  swBought(v.code);addStock(v.code,{name:p.name||v.name,brand:p.brand||v.brand},n,l,'');
   if(S.list[b.dataset.bought])del('list',b.dataset.bought);
 };
 $('lAdd').onsubmit=e=>{e.preventDefault();const t=$('lIn').value.trim().slice(0,80);if(!t)return;$('lIn').value='';put('list','m-'+uid(),{name:t,added:Date.now()})};
@@ -1141,6 +1167,7 @@ document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key==='Tab')&&burstEl===t&&burst.length>=6&&now-burstT<250){
     e.preventDefault();e.stopPropagation();const code=burst;burst='';
     if(String(t.value).endsWith(code))t.value=String(t.value).slice(0,-code.length);
+    if(swModeCard(code))return;
     if(ctx){feedback(false);think('That was a scan. Save this item first, then scan the next one.');return}
     t.blur();usedCam=false;handleCode(code);
   }else if(e.key!=='Shift')burst='';
@@ -1212,7 +1239,7 @@ function renderItems(){
   $('groups').innerHTML=groups.filter(g=>g[1].length).map(([n,r])=>`<div class="sec"><h2>${esc(n)}<span class="num">${r.length}</span></h2><div class="card"><ul class="rows">${r.map(itemRow).join('')}</ul></div></div>`).join('');
 }
 function histRow([id,e]){
-  return `<li><div class="av ${e.kind==='in'?'in':'out'} num">${e.delta>0?'+':''}${esc(e.delta)}</div><div class="nm"><b>${esc(e.name)}</b><small>${e.kind==='in'?'Added to':e.kind==='toss'?'Tossed from':'Used from'} ${esc(String(LOCNAME[e.loc]||e.loc).toLowerCase())} · ${esc(ago(e.ts))}</small></div><button class="b" data-undo="${esc(id)}" aria-label="Undo">${ico('undo')}</button></li>`;
+  return `<li><div class="av ${e.kind==='in'?'in':'out'} num">${e.delta>0?'+':''}${esc(e.delta)}</div><div class="nm"><b>${esc(e.name)}</b><small>${e.kind==='in'?'Added to':e.kind==='toss'?'Tossed from':e.kind==='rm'?'Removed from':'Used from'} ${esc(String(LOCNAME[e.loc]||e.loc).toLowerCase())} · ${esc(ago(e.ts))}</small></div><button class="b" data-undo="${esc(id)}" aria-label="Undo">${ico('undo')}</button></li>`;
 }
 const undoClick=e=>{const b=e.target.closest('[data-undo]');if(b)undo(b.dataset.undo)};
 $('hist').onclick=undoClick;$('recent').onclick=undoClick;
@@ -1221,7 +1248,7 @@ function renderHist(){
   $('hist').innerHTML=rows.length?rows.map(histRow).join(''):'<li class="empty"><b>No scans yet</b>Everything you scan shows up here.</li>';
   $('recent').innerHTML=rows.length?rows.slice(0,4).map(histRow).join(''):'<li class="empty">Your scans will show up here, each with an undo.</li>';
 }
-let rq=0;function render(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;renderItems();renderHist();renderWeek();renderList();if(ctx&&ctx.kind==='pick')renderPick()})}
+let rq=0;function render(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;swSweepRender();swStockRender();renderItems();renderHist();renderWeek();renderList();if(ctx&&ctx.kind==='pick')renderPick()})}
 setInterval(renderHist,60000);
 render();
 
@@ -1579,6 +1606,108 @@ $('dlCopy').onclick=()=>{
   try{localStorage.setItem(LASTCOPY,String(swNow()))}catch(e){}dlNote();
   result('in','Copy saved','Find it in Downloads or Files ('+Object.keys(S.items).length+' items).')};
 $('swVer').textContent='ShelfWise version '+SW_VERSION;dlNote();
+
+/* ================= Stage 2 (Dec 24): make "used" effortless ================= */
+const DAY=864e5;
+const lsGet=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const todayISO=()=>{const d=new Date(swNow());return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+
+/* ---- buttons on a scan result: fix a wrong mode or place in one tap ---- */
+function swAddActs(code,id,lid,qty,alt){
+  const a=[{t:'It was used',ic:'minus',fn:()=>{undo(lid);useOne(code,'out',qty)}}];
+  if(alt&&LOCNAME[alt])a.unshift({t:'Put in '+LOCNAME[alt]+' instead',ic:'edit',fn:()=>{const it=S.items[id]||product(code)||{};undo(lid);addStock(code,{name:it.name,brand:it.brand||''},qty,alt)}});
+  a.push({t:'Date',ic:'edit',fn:()=>openEdit(id,true)});
+  return a;
+}
+/* a known item goes where it already lives (the selected place stays selected) */
+function swHome(code){
+  const its=itemsFor(code);if(!its.length||its.some(([,v])=>v.loc===loc))return loc;
+  its.sort(([,a],[,b])=>(b.qty||0)-(a.qty||0));return its[0][1].loc||loc;
+}
+/* "Bought" from the list, then the same thing scanned while unpacking */
+function swBought(code){const b=lsGet('shelfwise-bought',{});b[code]=swNow();for(const k in b)if(swNow()-b[k]>DAY)delete b[k];lsSet('shelfwise-bought',b)}
+function swBoughtNote(code){const b=lsGet('shelfwise-bought',{});return b[code]&&swNow()-b[code]<DAY?' · you tapped Bought for this today: Undo if it’s the same one':''}
+/* the edit sheet: Used one / Used them all / Tossed */
+function swZero(it){const one=$('fOne'),all=$('fAll');if(!one||!all)return;one.hidden=!(it.qty>1);all.lastChild.textContent=it.qty>1?'Used them all ('+it.qty+')':'Finished it'}
+
+/* ---- calm notice when the app opens still in Adding hours later ---- */
+function swMarkAdd(){lsSet('shelfwise-last-add',swNow())}
+function swAddCheck(){
+  let n=$('addNote');
+  if(!n){n=document.createElement('div');n.id='addNote';n.className='addnote';n.hidden=true;
+    n.innerHTML='<span>Still in <b>Adding</b> from earlier. Using things up?</span><button type="button" class="b" data-an="out">Switch to Using</button><button type="button" class="b ghost" data-an="keep">Keep Adding</button>';
+    $('hero').querySelector('.seg').after(n);
+    n.onclick=e=>{const b=e.target.closest('[data-an]');if(!b)return;if(b.dataset.an==='out')setMode('out');else savePrefs();n.hidden=true}}
+  const p=lsGet('shelfwise-prefs',{}),last=Math.max(+lsGet('shelfwise-mode-at',0)||+p.ts||0,+lsGet('shelfwise-last-add',0)||0);
+  n.hidden=!(mode==='in'&&last&&swNow()-last>6*36e5);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)swAddCheck()});
+for(const b of document.querySelectorAll('.seg button'))b.addEventListener('click',()=>{const n=$('addNote');if(n)n.hidden=true;lsSet('shelfwise-mode-at',swNow());if(swTossNext){swTossNext=false;swTossUI()}});
+setInterval(()=>{if(!document.hidden)swAddCheck()},6e5);
+swAddCheck();
+
+/* ---- printed scan cards: USING / ADDING switch the mode; TOSSED counts the next scan as tossed ---- */
+let swTossNext=false;
+let swTossT=0;
+function swTossUI(){$('hero').classList.toggle('toss',swTossNext);clearTimeout(swTossT);
+  if(swTossNext){$('hintT').textContent='Next scan: tossed';$('hintSub').textContent='Scan the one thing you’re throwing away.';swTossT=setTimeout(()=>{swTossNext=false;swTossUI()},120000)}
+  else setMode(mode,false)}
+function swModeCard(raw){
+  const m=/^SWMODE-(USING|ADDING|TOSSED)$/.exec(String(raw||'').trim().toUpperCase());if(!m)return false;
+  if(m[1]==='TOSSED'){swTossNext=true;swTossUI();feedback(true,'out');
+    result('warn','Next scan: tossed','Scan what you’re throwing away.',null,[{t:'Cancel',ic:'x',fn:()=>{swTossNext=false;swTossUI();$('res').classList.remove('show')}}]);return true}
+  const md=m[1]==='USING'?'out':'in';setMode(md);lsSet('shelfwise-mode-at',swNow());swTossNext=false;swTossUI();feedback(true,md);const n=$('addNote');if(n)n.hidden=true;
+  result(md,md==='out'?'Using mode':'Adding mode',md==='out'?'Scan what you take out.':'Scan what you put away.');return true;
+}
+
+/* ---- Sunday "Still have these?" card ---- */
+let swSweepUndo=[];
+function swSweepList(){
+  const t=todayISO();
+  return Object.entries(S.items).filter(([,v])=>v.qty>0&&!(v.seen&&swNow()-v.seen<14*DAY)&&((v.exp&&v.exp<t)||(v.loc==='fridge'&&swNow()-(+v.updated||+v.added||swNow())>14*DAY)))
+    .sort(([,a],[,b])=>(a.exp||'9999').localeCompare(b.exp||'9999')).slice(0,12);
+}
+function swSweepDue(){const last=+lsGet('shelfwise-last-sweep',0)||0;return new Date(swNow()).getDay()===0?swNow()-last>20*36e5:swNow()-last>7*DAY}
+function swSweepRender(){
+  const el=$('sweep');if(!el)return;
+  if(!el.dataset.open){const rows=swSweepList();if(!rows.length||!swSweepDue()){el.hidden=true;return}el.dataset.open='1'}
+  const rows=swSweepList();
+  if(!rows.length){el.innerHTML=swSweepUndo.length?`<div class="swh"><b>All done. Thanks!</b><button type="button" class="b" data-sw="undo">Undo</button><button type="button" class="b" data-sw="close">Close</button></div>`:'';
+    if(!swSweepUndo.length){el.hidden=true;delete el.dataset.open;delete el.dataset.exp;lsSet('shelfwise-last-sweep',swNow())}return}
+  el.hidden=false;
+  if(!el.dataset.exp){el.innerHTML=`<button type="button" class="swbar" data-sw="open"><b>Still have these?</b><span>${rows.length} thing${rows.length>1?'s':''} to check ›</span></button>`;return}
+  el.innerHTML=`<div class="swh"><b>Still have these?</b><small>A 30-second check so your counts stay right.</small></div><ul>`+rows.map(([id,v])=>`<li><div class="nm"><b>${esc(v.name)}</b><small>${esc(v.qty)} · ${esc(LOCNAME[v.loc]||v.loc)} · ${v.exp&&v.exp<todayISO()?'past its date':'not touched in a while'}</small></div><button type="button" class="b" data-gone="${esc(id)}">${v.qty>1?'All gone':'Gone'}</button><button type="button" class="b go" data-here="${esc(id)}">Still here</button></li>`).join('')+
+    `</ul><div class="swa"><button type="button" class="b" data-sw="all">All of these are gone</button><button type="button" class="b ghost" data-sw="later">Later</button>${swSweepUndo.length?'<button type="button" class="b ghost" data-sw="undo">Undo</button>':''}</div>`;
+}
+function swGone(id){const it=S.items[id];if(!it||it.qty<=0)return;const nv={...it,qty:0,updated:Date.now()};delete nv.opened;delete nv.left;
+  put('items',id,nv);swSweepUndo.push(logIt(it.exp&&it.exp<todayISO()?'toss':'out',nv,id,-it.qty));syncList(it.code)}
+$('sweep').addEventListener('click',e=>{const el=$('sweep');
+  const g=e.target.closest('[data-gone]'),h=e.target.closest('[data-here]'),a=e.target.closest('[data-sw]');
+  if(g)swGone(g.dataset.gone);
+  else if(h){const it=S.items[h.dataset.here];if(it)put('items',h.dataset.here,{...it,seen:Date.now()})}
+  else if(a){const k=a.dataset.sw;
+    if(k==='open'){el.dataset.exp='1'}
+    else if(k==='all')for(const [id] of swSweepList())swGone(id);
+    else if(k==='undo'){swSweepUndo.splice(0).reverse().forEach(l=>undo(l))}
+    else{swSweepUndo=[];el.hidden=true;delete el.dataset.open;delete el.dataset.exp;el.innerHTML='';lsSet('shelfwise-last-sweep',swNow());return}}
+  render()});
+
+/* ---- "Keep these stocked?" for the things she buys most (Rose: knowing what to buy matters most) ---- */
+function swStockList(){
+  const no=lsGet('shelfwise-stock-no',{}),adds={};for(const v of Object.values(S.products))if(v&&v.noStock&&v.code)no[v.code]=1;
+  for(const e of Object.values(S.log))if(e.kind==='in')adds[e.code]=(adds[e.code]||0)+1;
+  return Object.entries(adds).filter(([c,n])=>n>=2&&!no[c]&&!S.list[listKey(c)]).map(([c,n])=>{const its=itemsFor(c);return [c,n,its]})
+    .filter(([,,its])=>its.length&&!its.some(([,v])=>v.min>0)).sort((a,b)=>b[1]-a[1]).slice(0,4);
+}
+function swStockRender(){
+  const el=$('stockSug');if(!el)return;const rows=swStockList();if(!rows.length){el.hidden=true;return}el.hidden=false;
+  el.innerHTML=`<div class="swh"><b>Keep these stocked?</b><small>You buy these often. Put them on the list when 1 is left?</small></div><ul>`+rows.map(([c,n,its])=>`<li><div class="nm"><b>${esc(its[0][1].name)}</b><small>added ${n} times</small></div><button type="button" class="b go" data-sy="${esc(c)}">Yes</button><button type="button" class="b ghost" data-sn="${esc(c)}">No thanks</button></li>`).join('')+'</ul>';
+}
+$('stockSug').addEventListener('click',e=>{const y=e.target.closest('[data-sy]'),n=e.target.closest('[data-sn]');
+  if(y){for(const [id,v] of itemsFor(y.dataset.sy))put('items',id,{...v,min:1,updated:Date.now()});syncList(y.dataset.sy)}
+  else if(n){const c=n.dataset.sn,no=lsGet('shelfwise-stock-no',{});no[c]=1;lsSet('shelfwise-stock-no',no);const k=keyOf(c),p=S.products[k];if(p)put('products',k,{...p,noStock:1})}
+  render()});
 
 /* ---------- start up ---------- */
 function goLocal(){

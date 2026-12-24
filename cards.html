@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ShelfWise scan cards</title>
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:24px;color:#17140f;background:#fff}
+h1{font-size:22px;margin:0 0 4px}p{margin:0 0 18px;color:#555;font-size:15px}
+.cards{display:grid;gap:18px}
+.card{border:2px dashed #bbb;border-radius:14px;padding:18px 18px 12px;text-align:center;break-inside:avoid}
+.card h2{font-size:34px;margin:0 0 4px;letter-spacing:.04em}.card small{display:block;font-size:15px;color:#444;margin-bottom:10px}
+.using h2{color:#c7381f}.adding h2{color:#18743f}.tossed h2{color:#555}
+svg{width:100%;max-width:520px;height:110px;display:block;margin:0 auto}
+.btn{display:inline-block;margin:0 0 18px;padding:12px 18px;border-radius:12px;background:#17140f;color:#fff;font-weight:600;border:0;font-size:16px}
+@media print{.btn,p.tip{display:none}body{padding:0}}
+</style></head><body>
+<h1>ShelfWise scan cards</h1>
+<p class="tip">Print this page, cut out the cards, and tape <b>USING</b> by the trash and <b>ADDING</b> where you unpack groceries. Scan a card with your scanner to switch modes. <b>TOSSED</b> counts only the next scan as thrown away.</p>
+<button class="btn" onclick="print()">Print</button>
+<div class="cards">
+  <div class="card using"><h2>USING</h2><small>Scan me, then scan what you finished</small><svg data-code="SWMODE-USING"></svg></div>
+  <div class="card adding"><h2>ADDING</h2><small>Scan me, then scan what you put away</small><svg data-code="SWMODE-ADDING"></svg></div>
+  <div class="card tossed"><h2>TOSSED</h2><small>Scan me, then scan the one thing you're throwing away</small><svg data-code="SWMODE-TOSSED"></svg></div>
+</div>
+<script>
+// Code 128 (set B) drawn as SVG bars: no outside library needed.
+const P="212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112".split(' ');
+function code128(t){const v=[104];for(const ch of t)v.push(ch.charCodeAt(0)-32);let s=104;for(let i=1;i<v.length;i++)s+=v[i]*i;v.push(s%103,106);return v.map(x=>P[x]).join('')}
+for(const el of document.querySelectorAll('svg[data-code]')){
+  const w=code128(el.dataset.code);let x=10,bars='';
+  for(let i=0;i<w.length;i++){const n=+w[i];if(i%2===0)bars+=`<rect x="${x}" y="0" width="${n}" height="100"/>`;x+=n}
+  el.setAttribute('viewBox',`0 0 ${x+10} 100`);el.setAttribute('preserveAspectRatio','none');el.innerHTML=bars;
+}
+</script></body></html>
