@@ -63,7 +63,7 @@ textarea{width:100%;height:150px;margin-top:10px;font:13px/1.45 ui-monospace,mon
 <li>Scan an item, say its date, then scan the next one. Do about 10.</li>
 <li>If a date comes out wrong, tap Wrong beside it. Then send me the results.</li>
 </ol>
-<p class="note">You can say "January 9", "March 15 2027" or "June 2027". If it mishears you, say the date again before the next scan. Say nothing if an item has no date.</p>
+<p class="note">You can say "January 9", "June 2027", or just numbers with the year, like "12 31 26" for December 31, 2026. If it mishears you, say the date again before the next scan. Say nothing if an item has no date.</p>
 
 <h2 id="count">Your items</h2>
 <ul id="rows"></ul>
@@ -75,7 +75,8 @@ textarea{width:100%;height:150px;margin-top:10px;font:13px/1.45 ui-monospace,mon
 <textarea id="log" readonly hidden aria-label="Results to send"></textarea>
 <p class="note">While this is listening, your device's own speech service (Apple or Google) turns the sound into words. This page doesn't record or save anything, and it only looks up product names by barcode.</p>
 </main>
-<script src="dates.js"></script>
+<!-- ShelfWise saves scripts by address, so change the number whenever dates.js changes. -->
+<script src="dates.js?v=2"></script>
 <script>
 {
 const $ = id => document.getElementById(id);

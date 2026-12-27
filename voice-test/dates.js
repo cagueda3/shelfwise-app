@@ -21,7 +21,7 @@
     for (let i = 0; i < raw.length; i++) {
       const w = raw[i], next = raw[i + 1];
       if (w === '#ord') { const p = out[out.length - 1]; if (p) p.ord = true; continue; }
-      if (/^\d+$/.test(w)) { out.push({ n: +w, len: w.length }); continue; }
+      if (/^\d+$/.test(w)) { out.push({ n: +w, len: w.length, str: w }); continue; }
       if (w === '/') { out.push({ s: '/' }); continue; }
       if (w in TENS) {
         if (next in ONES && ONES[next] > 0 && ONES[next] < 10) { out.push({ n: TENS[w] + ONES[next] }); i++; }
@@ -84,6 +84,38 @@
       return null;
     };
 
+    const real = (y, m, d) => m >= 1 && m <= 12 && d >= 1 && d <= lastDay(y, m - 1);
+    const numbersOnly = i => {
+      const t = T[i], a = T[i + 1], plain = x => x && x.n !== undefined && !x.ord;
+      const slashAt = k => T[k] && T[k].s;
+      if (plain(a) && a.n <= 31 && (!a.len || a.len <= 2)) {
+        const y = yearAt(i + 2, true);
+        if (y && !slashAt(i + 2 + y.used) && real(y.y, t.n, a.n)) return { y: y.y, m: t.n, d: a.n, end: i + 2 + y.used };
+      }
+      if (t.len === 4 && !okYear(t.n)) {
+        const y = yearAt(i + 1, true), m = +t.str.slice(0, 2), d = +t.str.slice(2);
+        if (y && !slashAt(i + 1 + y.used) && real(y.y, m, d)) return { y: y.y, m, d, end: i + 1 + y.used };
+      }
+      if (plain(a) && (a.len === 3 || a.len === 4) && !okYear(a.n)) {
+        const y = 2000 + a.n % 100, d = Math.floor(a.n / 100);
+        if (okYear(y) && real(y, t.n, d)) return { y, m: t.n, d, end: i + 2 };
+      }
+      if (t.len >= 4 && t.len <= 8 && !okYear(t.n)) {
+        // Every way to cut the digits into month, day and year. Used only when there is exactly one.
+        // Four digits are a date only when nothing else was said.
+        if (t.len === 4 && !(final && T.length === 1)) return null;
+        const ways = [];
+        for (const yl of [2, 4]) for (const ml of [1, 2]) {
+          const dl = t.len - yl - ml; if (dl < 1 || dl > 2) continue;
+          const m = +t.str.slice(0, ml), d = +t.str.slice(ml, ml + dl), y = +t.str.slice(-yl) + (yl === 2 ? 2000 : 0);
+          if (t.str[ml] === '0' && dl === 1) continue;
+          if (okYear(y) && real(y, m, d)) ways.push({ y, m, d, end: i + 1 });
+        }
+        if (ways.length === 1) return ways[0];
+      }
+      return null;
+    };
+
     for (let i = 0; i < T.length;) {
       const t = T[i], a = T[i + 1], b = T[i + 2];
 
@@ -125,8 +157,16 @@
       if (t.n >= 1 && t.n <= 12 && a && a.s && b && b.n !== undefined) {
         if (okYear(b.n)) { add(b.n, t.n - 1, null, i + 3, true); i += 3; continue; }
         const y = T[i + 3] && T[i + 3].s ? yearAt(i + 4, true) : null;
+        const loose = !y && !(T[i + 3] && T[i + 3].s) && !(T[i + 4] && T[i + 4].s) ? yearAt(i + 3, true) : null; // "12/31 26"
+        if (loose && add(loose.y, t.n - 1, b.n, i + 3 + loose.used)) { i += 3 + loose.used; continue; }
         const end = i + 3 + (y ? 1 + y.used : 0);
         if (add(y ? y.y : null, t.n - 1, b.n, end)) { i = end; continue; }
+      }
+
+      // Numbers only, always with a year: "12 31 26". Phones may also write it 1231 26, 12 3126 or 123126.
+      if (t.n !== undefined && !t.ord) {
+        const num = numbersOnly(i);
+        if (num && add(num.y, num.m - 1, num.d, num.end)) { i = num.end; continue; }
       }
 
       const ahead = (n, unit) => {
