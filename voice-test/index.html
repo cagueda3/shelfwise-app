@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ShelfWise voice test</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#024617">
+<meta name="apple-mobile-web-app-title" content="Voice test">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icons/icon-180.png">
+<link rel="icon" href="../icons/icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f3ef,#0f0e0d);--surf:light-dark(#fff,#1a1816);--ink:light-dark(#17140f,#f4f1ec);--ink2:light-dark(#5f5850,#ada499);
+--line:light-dark(#e6e1d9,#2c2824);--bas:light-dark(#18703d,#6fd69a);--basbg:light-dark(#e3f4ea,#16291e);--tom:light-dark(#c23620,#ff7f68);--tombg:light-dark(#fdebe7,#36201b);
+--disp:"Plus Jakarta Sans",Inter,system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+main,.in{max-width:640px;margin:auto;padding-left:max(18px,env(safe-area-inset-left));padding-right:max(18px,env(safe-area-inset-right))}
+main{padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+header{background:#024617;color:#fff;padding:calc(20px + env(safe-area-inset-top)) 0 24px}
+header p{margin:4px 0 0;color:#d5e8dc}
+h1{font:800 26px/1.15 var(--disp);margin:0}
+h2{font:700 19px/1.25 var(--disp);margin:28px 0 8px}
+button{font:700 16px/1.2 var(--disp);min-height:48px;padding:10px 18px;border-radius:14px;border:1px solid var(--line);background:var(--surf);color:var(--ink);touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--bas);outline-offset:2px}
+#go{width:100%;min-height:64px;font-size:20px;background:#18743f;border-color:#18743f;color:#fff;margin-top:16px}
+#go.on{background:var(--surf);color:var(--ink);border-color:var(--line)}
+#status{margin:14px 0 0;padding:14px 16px;border-radius:14px;background:var(--surf);border:1px solid var(--line)}
+#status b{font:700 17px/1.3 var(--disp)}#status span{display:block;color:var(--ink2)}
+#status.live{background:var(--basbg);border-color:var(--bas)}#status.bad{background:var(--tombg);border-color:var(--tom)}
+#now{margin-top:14px;padding:18px 16px;border-radius:18px;background:var(--surf);border:1px solid var(--line)}
+#now small{color:var(--ink2)}#nowName{font:800 22px/1.2 var(--disp);overflow-wrap:anywhere}
+#nowDate{font:800 34px/1.15 var(--disp);color:var(--bas);margin-top:6px}#nowDate.wait{color:var(--ink2);font-size:20px}
+#now.hit{animation:hit .7s}@keyframes hit{0%{background:var(--basbg);transform:scale(1.02)}}
+@media(prefers-reduced-motion:reduce){#now.hit{animation:none}}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+ol,ul{margin:0;padding-left:22px}li{margin:4px 0}
+#rows{list-style:none;padding:0}
+#rows li{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line);margin:0}
+#rows b{display:block;overflow-wrap:anywhere}#rows small{color:var(--ink2);display:block}
+#rows button{flex:none;font-size:14px;min-height:44px}#rows .wrong{background:var(--tombg);color:var(--tom);border-color:var(--tom)}
+textarea{width:100%;height:150px;margin-top:10px;font:13px/1.45 ui-monospace,monospace;border:1px solid var(--line);border-radius:12px;background:var(--surf);color:var(--ink);padding:10px}
+.note{color:var(--ink2);font-size:14px}
+</style>
+</head>
+<body>
+<header><div class="in"><h1>Voice test</h1><p>This is only a test. Nothing here changes your ShelfWise kitchen.</p></div></header>
+<main>
+<button id="go" type="button">Start listening</button>
+<div id="status" role="status"><b id="stT">Ready when you are</b><span id="stS">Tap once and allow the microphone if your device asks.</span></div>
+
+<section id="now"><small>Last item scanned</small><div id="nowName">Nothing yet</div><div id="nowDate" class="wait">Scan something to begin</div></section>
+<div class="row"><button id="practice" type="button">Add a practice item without scanning</button></div>
+
+<h2>What to do</h2>
+<ol>
+<li>Tap Start listening, one time.</li>
+<li>Scan an item, say its date, then scan the next one. Do about 10.</li>
+<li>If a date comes out wrong, tap Wrong beside it. Then send me the results.</li>
+</ol>
+<p class="note">You can say "January 9", "March 15 2027" or "June 2027". If it mishears you, say the date again before the next scan. Say nothing if an item has no date.</p>
+
+<h2 id="count">Your items</h2>
+<ul id="rows"></ul>
+<p id="none" class="note">Items show up here as you scan them.</p>
+
+<h2>Results</h2>
+<p id="sum">Scan a few items first.</p>
+<div class="row"><button id="copy" type="button">Copy results</button><button id="clear" type="button">Start over</button></div>
+<textarea id="log" readonly hidden aria-label="Results to send"></textarea>
+<p class="note">While this is listening, your device's own speech service (Apple or Google) turns the sound into words. This page doesn't record or save anything, and it only looks up product names by barcode.</p>
+</main>
+<script src="dates.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const android = /android/i.test(navigator.userAgent);
+const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+// Words show up on screen a moment after they are spoken. A date belongs to the item
+// that was the last one scanned when the words were said, not when they arrived.
+const SPEECH_LAG = 800;
+
+let items = [];     // {code, name, t, wrong}
+let mentions = [];  // {key, iso, item, t, heard}
+let sessions = [];  // one per time the microphone was opened
+let wanted = false, rec = null, cur = null, retry = 0, quickEnds = 0, wake = null, retryTimer = 0, lastHeard = 0, lastWords = '', problem = '', practiceN = 0;
+
+/* ---------- dates ---------- */
+const nice = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); };
+const dateOf = i => { let best = null; for (const m of mentions) if (m.item === i && (!best || m.t >= best.t)) best = m; return best; };
+const itemAt = t => { let i = -1; items.forEach((x, k) => { if (x.t <= t) i = k; }); return i; };
+
+function heard(session, group, text, final) {
+  const now = Date.now(), found = findDates(text, new Date(), final), pre = session.n + ':' + group + ':';
+  found.forEach((d, k) => {
+    const key = pre + k;
+    let m = mentions.find(x => x.key === key);
+    if (!m) {
+      let item = itemAt(now - SPEECH_LAG);
+      if (item < 0) item = items.length ? 0 : -1;
+      if (item < 0) return;
+      m = { key, item, t: now, heard: '' };
+      mentions.push(m);
+    }
+    if (m.iso !== d.iso) { m.iso = d.iso; m.heard = text.trim(); if (m.item === items.length - 1) flash(); }
+  });
+  // A corrected guess can hold fewer dates than an earlier one.
+  mentions = mentions.filter(m => !m.key.startsWith(pre) || +m.key.slice(pre.length) < found.length);
+}
+
+/* ---------- microphone ---------- */
+function open() {
+  clearTimeout(retryTimer);
+  if (!wanted || rec) return;
+  const s = { n: sessions.length + 1, start: Date.now(), end: 0, results: 0, error: '', byUser: false };
+  sessions.push(s); cur = s;
+  const r = rec = new SR();
+  r.lang = 'en-US'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+  const seen = []; // per result: {text, group, t}
+  r.onresult = e => {
+    if (r !== rec) return;
+    retry = quickEnds = 0; problem = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const res = e.results[i], text = res[0].transcript, plain = text.trim().toLowerCase();
+      if (!plain) continue;
+      s.results++; lastHeard = Date.now(); lastWords = text.trim();
+      if (!seen[i]) {
+        // Chrome on Android can send the same phrase again as a new, longer result.
+        const p = seen[i - 1], repeat = android && p && p.text && plain.startsWith(p.text) && Date.now() - p.t < 1500;
+        seen[i] = { group: repeat ? p.group : i };
+      }
+      seen[i].text = plain; seen[i].t = Date.now();
+      heard(s, seen[i].group, text, res.isFinal);
+    }
+    draw();
+  };
+  r.onerror = e => { s.error = e.error || 'unknown'; };
+  r.onend = () => {
+    if (r !== rec) return;
+    rec = null; s.end = Date.now();
+    if (!wanted) return draw();
+    if (/not-allowed|service-not-allowed|audio-capture|language-not-supported/.test(s.error)) { stop(false); problem = s.error; return draw(); }
+    // Phones end listening on their own. Open it again, waiting longer if it keeps failing at once.
+    quickEnds = s.end - s.start < 1500 && !s.results ? quickEnds + 1 : 0;
+    if (quickEnds >= 6) { stop(false); problem = 'keeps-stopping'; return draw(); }
+    retry = quickEnds ? Math.min(4000, 400 * 2 ** (quickEnds - 1)) : 150;
+    retryTimer = setTimeout(open, retry);
+    draw();
+  };
+  try { r.start(); } catch (err) { s.error = err.name || 'start-failed'; r.onend(); }
+}
+function start() {
+  if (!SR) { problem = 'missing'; return draw(); }
+  wanted = true; problem = ''; quickEnds = 0; open(); awake(); draw();
+}
+function stop(byUser = true) {
+  wanted = false; clearTimeout(retryTimer);
+  if (cur && !cur.end) { cur.end = Date.now(); cur.byUser = byUser; }
+  const r = rec; rec = null;
+  if (r) try { r.stop(); } catch (e) {}
+  if (wake) { wake.release().catch(() => {}); wake = null; }
+}
+async function awake() { try { wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && wanted) { stop(); problem = 'left'; draw(); }
+});
+
+/* ---------- scanning ---------- */
+const norm = c => /^\d{12}$/.test(c) ? '0' + c : c;
+function scanned(raw) {
+  const code = norm(raw.trim()), last = items[items.length - 1];
+  if (!code || /^SWMODE/i.test(code)) return;
+  if (last && last.code === code && Date.now() - last.t < 3000) return; // same item read twice
+  const it = { code, name: 'Item ending in ' + code.slice(-4), t: Date.now(), wrong: false };
+  items.push(it); draw();
+  if (/^\d{8,14}$/.test(code)) fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_en`)
+    .then(r => r.json()).then(j => { const n = j.product && (j.product.product_name_en || j.product.product_name); if (n) { it.name = String(n).slice(0, 60); draw(); } }).catch(() => {});
+}
+let buf = '', bufT = 0;
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const now = Date.now();
+  if (now - bufT > 120) buf = '';
+  bufT = now;
+  if ((e.key === 'Enter' || e.key === 'Tab') && buf.length >= 4) { e.preventDefault(); e.stopPropagation(); const c = buf; buf = ''; scanned(c); }
+  else if (e.key.length === 1) { buf += e.key; if (buf.length > 1) e.preventDefault(); }
+}, true);
+const PRACTICE = ['Milk', 'Eggs', 'Yogurt', 'Butter', 'Bread', 'Cheese', 'Orange juice', 'Salad', 'Ham', 'Salsa'];
+$('practice').onclick = e => { items.push({ code: '', name: PRACTICE[practiceN++ % PRACTICE.length] + ' (practice)', t: Date.now(), wrong: false }); e.currentTarget.blur(); draw(); };
+
+/* ---------- screen ---------- */
+function flash() { const n = $('now'); n.classList.remove('hit'); void n.offsetWidth; n.classList.add('hit'); try { navigator.vibrate && navigator.vibrate(40); } catch (e) {} }
+const PROBLEM = {
+  missing: ['This browser can\'t listen', 'Open this page in Safari on iPhone or iPad, or in Chrome on the Samsung tablet.'],
+  'not-allowed': ['The microphone wasn\'t allowed', 'Allow the microphone and speech recognition for this page, then tap Start listening.'],
+  'service-not-allowed': ['Voice is blocked here', 'On iPhone or iPad, check that Dictation is on in Settings, General, Keyboard. Then try again.'],
+  'audio-capture': ['No microphone found', 'Another app may be using it. Close that app and try again.'],
+  'keeps-stopping': ['Your device keeps turning the microphone off', 'That\'s a useful result. Please copy it and send it to me.'],
+  left: ['Paused because you left the page', 'Tap Start listening to carry on.'],
+};
+function drawStatus() {
+  const st = $('status'); let t, s;
+  if (problem) [t, s] = PROBLEM[problem] || ['Voice stopped working', 'Tap Start listening to try again.'];
+  else if (!wanted) { t = items.length ? 'Not listening' : 'Ready when you are'; s = items.length ? 'Tap Start listening to carry on.' : 'Tap once and allow the microphone if your device asks.'; }
+  else {
+    t = 'Listening';
+    const ago = Math.round((Date.now() - lastHeard) / 1000);
+    s = lastHeard ? `Heard "${lastWords.slice(-60)}" ${ago < 3 ? 'just now' : ago + ' seconds ago'}` : 'Nothing heard yet';
+  }
+  st.className = problem ? 'bad' : wanted ? 'live' : '';
+  if ($('stT').textContent !== t) $('stT').textContent = t;
+  if ($('stS').textContent !== s) $('stS').textContent = s;
+}
+const el = (tag, text, cls) => { const x = document.createElement(tag); if (text) x.textContent = text; if (cls) x.className = cls; return x; };
+function numbers() {
+  const dated = items.filter((x, i) => dateOf(i)).length, wrong = items.filter(x => x.wrong).length;
+  const own = sessions.filter(s => s.end && !s.byUser).length;
+  return { dated, wrong, own };
+}
+function draw() {
+  drawStatus();
+  $('go').textContent = wanted ? 'Stop listening' : 'Start listening'; $('go').classList.toggle('on', wanted);
+  const n = items.length, last = items[n - 1], d = n ? dateOf(n - 1) : null;
+  $('nowName').textContent = last ? last.name : 'Nothing yet';
+  $('nowDate').textContent = d ? nice(d.iso) : last ? (wanted ? 'Say the date' : 'No date yet') : 'Scan something to begin';
+  $('nowDate').className = d ? '' : 'wait';
+  $('none').hidden = n > 0;
+  $('rows').replaceChildren(...items.map((it, i) => {
+    const m = dateOf(i), li = el('li'), tx = el('div'), b = el('button', it.wrong ? 'Marked wrong' : 'Wrong', it.wrong ? 'wrong' : '');
+    tx.append(el('b', it.name), el('small', m ? `${nice(m.iso)}, heard "${m.heard.slice(-60)}"` : 'No date'));
+    b.type = 'button'; b.setAttribute('aria-pressed', it.wrong);
+    b.onclick = () => { it.wrong = !it.wrong; draw(); };
+    li.append(tx, b); return li;
+  }).reverse());
+  const c = numbers();
+  $('sum').textContent = n ? `${c.dated} of ${n} items got a date. ${c.wrong ? c.wrong + ' marked wrong. ' : ''}The microphone stopped by itself ${c.own} ${c.own === 1 ? 'time' : 'times'}.` : 'Scan a few items first.';
+}
+function report() {
+  const c = numbers(), t0 = sessions[0] ? sessions[0].start : items[0] ? items[0].t : 0, s = t => ((t - t0) / 1000).toFixed(1);
+  return ['ShelfWise voice test', `${c.dated} of ${items.length} dated, ${c.wrong} marked wrong, microphone stopped by itself ${c.own} times`,
+    `Opened from ${standalone ? 'home-screen icon' : 'browser'}${problem ? ', problem: ' + problem : ''}`, navigator.userAgent, '',
+    ...items.map((it, i) => { const m = dateOf(i); return `${i + 1}. [${s(it.t)}s] ${it.name}: ${m ? `${m.iso} [${s(m.t)}s] "${m.heard}"` : 'no date'}${it.wrong ? ' WRONG' : ''}`; }), '',
+    ...sessions.map(x => `mic ${x.n}: ${s(x.start)}s to ${x.end ? s(x.end) + 's' : 'still on'}, ${x.results} results${x.error ? ', ' + x.error : ''}${x.byUser ? ', stopped by you' : ''}`)].join('\n');
+}
+$('go').onclick = e => { e.currentTarget.blur(); if (wanted) stop(); else start(); draw(); };
+$('copy').onclick = async e => {
+  const b = e.currentTarget, text = report(); b.blur();
+  $('log').value = text; $('log').hidden = false;
+  try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch (err) { $('log').select(); b.textContent = 'Select the text below and copy it'; }
+  setTimeout(() => b.textContent = 'Copy results', 2500);
+};
+let sure = 0;
+$('clear').onclick = e => {
+  const b = e.currentTarget; b.blur();
+  if (items.length && Date.now() - sure > 3000) { sure = Date.now(); b.textContent = 'Tap again to erase'; setTimeout(() => b.textContent = 'Start over', 3000); return; }
+  stop(); items = []; mentions = []; sessions = []; cur = null; lastHeard = 0; problem = ''; practiceN = 0; sure = 0; b.textContent = 'Start over'; $('log').hidden = true; draw();
+};
+if (!SR) problem = 'missing';
+setInterval(drawStatus, 1000);
+draw();
+
+// ShelfWise keeps its last opened page for use without internet. Reading its own page
+// again here makes sure that saved copy is ShelfWise and not this test.
+addEventListener('load', () => setTimeout(() => { if (navigator.serviceWorker && navigator.serviceWorker.controller) fetch('../index.html').catch(() => {}); }, 1500));
+}
+</script>
+</body>
+</html>
