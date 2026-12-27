@@ -34,7 +34,7 @@ button:focus-visible{outline:3px solid var(--bas);outline-offset:2px}
 #status b{font:700 17px/1.3 var(--disp)}#status span{display:block;color:var(--ink2)}
 #status.live{background:var(--basbg);border-color:var(--bas)}#status.bad{background:var(--tombg);border-color:var(--tom)}
 #now{margin-top:14px;padding:18px 16px;border-radius:18px;background:var(--surf);border:1px solid var(--line)}
-#now small{color:var(--ink2)}#nowName{font:800 22px/1.2 var(--disp);overflow-wrap:anywhere}
+#now:focus{outline:none}#now small{color:var(--ink2)}#nowName{font:800 22px/1.2 var(--disp);overflow-wrap:anywhere}
 #nowDate{font:800 34px/1.15 var(--disp);color:var(--bas);margin-top:6px}#nowDate.wait{color:var(--ink2);font-size:20px}
 #now.hit{animation:hit .7s}@keyframes hit{0%{background:var(--basbg);transform:scale(1.02)}}
 @media(prefers-reduced-motion:reduce){#now.hit{animation:none}}
@@ -54,11 +54,12 @@ textarea{width:100%;height:150px;margin-top:10px;font:13px/1.45 ui-monospace,mon
 <button id="go" type="button">Start listening</button>
 <div id="status" role="status"><b id="stT">Ready when you are</b><span id="stS">Tap once and allow the microphone if your device asks.</span></div>
 
-<section id="now"><small>Last item scanned</small><div id="nowName">Nothing yet</div><div id="nowDate" class="wait">Scan something to begin</div></section>
+<section id="now" tabindex="0"><small>Last item scanned</small><div id="nowName">Nothing yet</div><div id="nowDate" class="wait">Scan something to begin</div><p id="nowHelp" class="note" hidden></p><small id="scanner"></small></section>
 <div class="row"><button id="practice" type="button">Add a practice item without scanning</button></div>
 
 <h2>What to do</h2>
 <ol>
+<li>Scan one item. Its name should show up above. If it doesn't, tap the box that says Last item scanned and scan again.</li>
 <li>Tap Start listening, one time.</li>
 <li>Scan an item, say its date, then scan the next one. Do about 10.</li>
 <li>If a date comes out wrong, tap Wrong beside it. Then send me the results.</li>
@@ -90,7 +91,7 @@ const SPEECH_LAG = 800;
 let items = [];     // {code, name, t, wrong}
 let mentions = [];  // {key, iso, item, t, heard}
 let sessions = [];  // one per time the microphone was opened
-let wanted = false, rec = null, cur = null, retry = 0, quickEnds = 0, wake = null, retryTimer = 0, lastHeard = 0, lastWords = '', problem = '', practiceN = 0;
+let wanted = false, rec = null, cur = null, retry = 0, quickEnds = 0, wake = null, retryTimer = 0, lastHeard = 0, lastWords = '', problem = '', practiceN = 0, keys = 0, scans = 0;
 
 /* ---------- dates ---------- */
 const nice = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); };
@@ -105,7 +106,6 @@ function heard(session, group, text, final) {
     if (!m) {
       let item = itemAt(now - SPEECH_LAG);
       if (item < 0) item = items.length ? 0 : -1;
-      if (item < 0) return;
       m = { key, item, t: now, heard: '' };
       mentions.push(m);
     }
@@ -183,17 +183,24 @@ function scanned(raw) {
   if (/^\d{8,14}$/.test(code)) fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_en`)
     .then(r => r.json()).then(j => { const n = j.product && (j.product.product_name_en || j.product.product_name); if (n) { it.name = String(n).slice(0, 60); draw(); } }).catch(() => {});
 }
-let buf = '', bufT = 0;
+let buf = '', bufT = 0, bufTimer = 0;
+function endScan() { clearTimeout(bufTimer); const c = buf; buf = ''; if (c.length < 4) return false; scans++; scanned(c); return true; }
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const now = Date.now();
-  if (now - bufT > 120) buf = '';
-  bufT = now;
-  if ((e.key === 'Enter' || e.key === 'Tab') && buf.length >= 4) { e.preventDefault(); e.stopPropagation(); const c = buf; buf = ''; scanned(c); }
-  else if (e.key.length === 1) { buf += e.key; if (buf.length > 1) e.preventDefault(); }
+  if (now - bufT > 300) buf = '';
+  bufT = now; keys++;
+  if (e.key === 'Enter' || e.key === 'Tab') { if (endScan()) { e.preventDefault(); e.stopPropagation(); } }
+  else if (e.key.length === 1) {
+    buf += e.key; if (buf.length > 1) e.preventDefault();
+    // Some scanners don't press Enter after the barcode.
+    clearTimeout(bufTimer); bufTimer = setTimeout(() => { if (buf.length >= 8) { endScan(); draw(); } }, 350);
+  }
 }, true);
+// Keep the keyboard focus on the page, off the buttons, so the scanner's Enter can't press one.
+const ready = () => $('now').focus({ preventScroll: true });
 const PRACTICE = ['Milk', 'Eggs', 'Yogurt', 'Butter', 'Bread', 'Cheese', 'Orange juice', 'Salad', 'Ham', 'Salsa'];
-$('practice').onclick = e => { items.push({ code: '', name: PRACTICE[practiceN++ % PRACTICE.length] + ' (practice)', t: Date.now(), wrong: false }); e.currentTarget.blur(); draw(); };
+$('practice').onclick = () => { items.push({ code: '', name: PRACTICE[practiceN++ % PRACTICE.length] + ' (practice)', t: Date.now(), wrong: false }); ready(); draw(); };
 
 /* ---------- screen ---------- */
 function flash() { const n = $('now'); n.classList.remove('hit'); void n.offsetWidth; n.classList.add('hit'); try { navigator.vibrate && navigator.vibrate(40); } catch (e) {} }
@@ -219,6 +226,7 @@ function drawStatus() {
   if ($('stS').textContent !== s) $('stS').textContent = s;
 }
 const el = (tag, text, cls) => { const x = document.createElement(tag); if (text) x.textContent = text; if (cls) x.className = cls; return x; };
+const loose = () => mentions.filter(m => m.item < 0);
 function numbers() {
   const dated = items.filter((x, i) => dateOf(i)).length, wrong = items.filter(x => x.wrong).length;
   const own = sessions.filter(s => s.end && !s.byUser).length;
@@ -227,10 +235,13 @@ function numbers() {
 function draw() {
   drawStatus();
   $('go').textContent = wanted ? 'Stop listening' : 'Start listening'; $('go').classList.toggle('on', wanted);
-  const n = items.length, last = items[n - 1], d = n ? dateOf(n - 1) : null;
-  $('nowName').textContent = last ? last.name : 'Nothing yet';
-  $('nowDate').textContent = d ? nice(d.iso) : last ? (wanted ? 'Say the date' : 'No date yet') : 'Scan something to begin';
+  const n = items.length, last = items[n - 1], d = dateOf(n - 1);
+  $('nowName').textContent = last ? last.name : d ? 'No item scanned yet' : 'Nothing yet';
+  $('nowDate').textContent = d ? (n ? '' : 'Heard ') + nice(d.iso) : last ? (wanted ? 'Say the date' : 'No date yet') : 'Scan something to begin';
   $('nowDate').className = d ? '' : 'wait';
+  $('nowHelp').hidden = n > 0 || !d;
+  $('nowHelp').textContent = 'This date has no item to go to. Scan an item first, or tap the practice button, then say the date.';
+  $('scanner').textContent = scans ? 'Scanner is working' : 'No scan has reached this page yet. If your scanner beeps but nothing shows here, it may be connected to another device.';
   $('none').hidden = n > 0;
   $('rows').replaceChildren(...items.map((it, i) => {
     const m = dateOf(i), li = el('li'), tx = el('div'), b = el('button', it.wrong ? 'Marked wrong' : 'Wrong', it.wrong ? 'wrong' : '');
@@ -240,29 +251,33 @@ function draw() {
     li.append(tx, b); return li;
   }).reverse());
   const c = numbers();
-  $('sum').textContent = n ? `${c.dated} of ${n} items got a date. ${c.wrong ? c.wrong + ' marked wrong. ' : ''}The microphone stopped by itself ${c.own} ${c.own === 1 ? 'time' : 'times'}.` : 'Scan a few items first.';
+  $('sum').textContent = n ? `${c.dated} of ${n} items got a date. ${c.wrong ? c.wrong + ' marked wrong. ' : ''}The microphone stopped by itself ${c.own} ${c.own === 1 ? 'time' : 'times'}.` : loose().length ? 'I heard dates, but no items were scanned.' : 'Scan a few items first.';
 }
 function report() {
   const c = numbers(), t0 = sessions[0] ? sessions[0].start : items[0] ? items[0].t : 0, s = t => ((t - t0) / 1000).toFixed(1);
   return ['ShelfWise voice test', `${c.dated} of ${items.length} dated, ${c.wrong} marked wrong, microphone stopped by itself ${c.own} times`,
-    `Opened from ${standalone ? 'home-screen icon' : 'browser'}${problem ? ', problem: ' + problem : ''}`, navigator.userAgent, '',
-    ...items.map((it, i) => { const m = dateOf(i); return `${i + 1}. [${s(it.t)}s] ${it.name}: ${m ? `${m.iso} [${s(m.t)}s] "${m.heard}"` : 'no date'}${it.wrong ? ' WRONG' : ''}`; }), '',
+    `Scanner: ${keys} keys, ${scans} scans`, `Opened from ${standalone ? 'home-screen icon' : 'browser'}${problem ? ', problem: ' + problem : ''}`, navigator.userAgent, '',
+    ...items.map((it, i) => { const m = dateOf(i); return `${i + 1}. [${s(it.t)}s] ${it.name}: ${m ? `${m.iso} [${s(m.t)}s] "${m.heard}"` : 'no date'}${it.wrong ? ' WRONG' : ''}`; }),
+    ...loose().map(m => `no item: ${m.iso} [${s(m.t)}s] "${m.heard}"`), '',
     ...sessions.map(x => `mic ${x.n}: ${s(x.start)}s to ${x.end ? s(x.end) + 's' : 'still on'}, ${x.results} results${x.error ? ', ' + x.error : ''}${x.byUser ? ', stopped by you' : ''}`)].join('\n');
 }
-$('go').onclick = e => { e.currentTarget.blur(); if (wanted) stop(); else start(); draw(); };
+$('go').onclick = () => { ready(); if (wanted) stop(); else start(); draw(); };
 $('copy').onclick = async e => {
-  const b = e.currentTarget, text = report(); b.blur();
+  const b = e.currentTarget, text = report(); ready();
   $('log').value = text; $('log').hidden = false;
   try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch (err) { $('log').select(); b.textContent = 'Select the text below and copy it'; }
   setTimeout(() => b.textContent = 'Copy results', 2500);
 };
+// Tapping anywhere on the page gets it ready for the scanner again.
+document.addEventListener('click', e => { if (!e.target.closest('button,textarea,a')) ready(); });
 let sure = 0;
 $('clear').onclick = e => {
-  const b = e.currentTarget; b.blur();
+  const b = e.currentTarget; ready();
   if (items.length && Date.now() - sure > 3000) { sure = Date.now(); b.textContent = 'Tap again to erase'; setTimeout(() => b.textContent = 'Start over', 3000); return; }
-  stop(); items = []; mentions = []; sessions = []; cur = null; lastHeard = 0; problem = ''; practiceN = 0; sure = 0; b.textContent = 'Start over'; $('log').hidden = true; draw();
+  stop(); items = []; mentions = []; sessions = []; cur = null; lastHeard = 0; problem = ''; practiceN = keys = scans = 0; sure = 0; b.textContent = 'Start over'; $('log').hidden = true; draw();
 };
 if (!SR) problem = 'missing';
+ready();
 setInterval(drawStatus, 1000);
 draw();
 
