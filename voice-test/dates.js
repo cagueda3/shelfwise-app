@@ -46,6 +46,9 @@
       const m = monthOf(w);
       out.push(m >= 0 ? { m, w } : { w });
     }
+    // "one two twenty seven" can be written down as "1 to 27"
+    const SOUNDS = { to: 2, too: 2, for: 4, ate: 8 };
+    out.forEach((t, i) => { if (t.w in SOUNDS && i && out[i - 1].n !== undefined && out[i + 1] && out[i + 1].n !== undefined) out[i] = { n: SOUNDS[t.w] }; });
     return out;
   }
 
@@ -88,7 +91,7 @@
     const numbersOnly = i => {
       const t = T[i], a = T[i + 1], plain = x => x && x.n !== undefined && !x.ord;
       const slashAt = k => T[k] && T[k].s;
-      if (plain(a) && a.n <= 31 && (!a.len || a.len <= 2)) {
+      if (a && a.n !== undefined && a.n <= 31 && (!a.len || a.len <= 2)) {
         const y = yearAt(i + 2, true);
         if (y && !slashAt(i + 2 + y.used) && real(y.y, t.n, a.n)) return { y: y.y, m: t.n, d: a.n, end: i + 2 + y.used };
       }
@@ -100,18 +103,30 @@
         const y = 2000 + a.n % 100, d = Math.floor(a.n / 100);
         if (okYear(y) && real(y, t.n, d)) return { y, m: t.n, d, end: i + 2 };
       }
-      if (t.len >= 4 && t.len <= 8 && !okYear(t.n)) {
-        // Every way to cut the digits into month, day and year. Used only when there is exactly one.
-        // Four digits are a date only when nothing else was said.
-        if (t.len === 4 && !(final && T.length === 1)) return null;
+      // "115 27" and "11527": cut the digits into month, day and year.
+      const cuts = (digits, y, end) => {
         const ways = [];
-        for (const yl of [2, 4]) for (const ml of [1, 2]) {
-          const dl = t.len - yl - ml; if (dl < 1 || dl > 2) continue;
-          const m = +t.str.slice(0, ml), d = +t.str.slice(ml, ml + dl), y = +t.str.slice(-yl) + (yl === 2 ? 2000 : 0);
-          if (t.str[ml] === '0' && dl === 1) continue;
-          if (okYear(y) && real(y, m, d)) ways.push({ y, m, d, end: i + 1 });
+        for (const ml of [1, 2]) {
+          const dl = digits.length - ml; if (dl < 1 || dl > 2 || (dl === 1 && digits[ml] === '0')) continue;
+          const m = +digits.slice(0, ml), d = +digits.slice(ml);
+          if (okYear(y) && real(y, m, d)) ways.push({ y, m, d, end });
         }
-        if (ways.length === 1) return ways[0];
+        return ways;
+      };
+      const best = ways => {
+        if (ways.length < 2) return ways[0] || null;
+        // 11527 is January 15 or November 5. Take the soonest one still ahead, and say what else it could be.
+        const day = w => new Date(w.y, w.m - 1, w.d);
+        ways.sort((p, q) => (day(p) < today) - (day(q) < today) || day(p) - day(q));
+        return { ...ways[0], alt: iso(day(ways[1])) };
+      };
+      if (t.len === 3) {
+        const y = yearAt(i + 1, true);
+        if (y && !slashAt(i + 1 + y.used)) return best(cuts(t.str, y.y, i + 1 + y.used));
+      }
+      // Four digits could be the start of a longer date, so wait until the phrase is finished.
+      if (t.len >= 4 && t.len <= 8 && !okYear(t.n) && (t.len > 4 || final)) {
+        return best([2, 4].flatMap(yl => cuts(t.str.slice(0, -yl), +t.str.slice(-yl) + (yl === 2 ? 2000 : 0), i + 1)));
       }
       return null;
     };
@@ -166,7 +181,7 @@
       // Numbers only, always with a year: "12 31 26". Phones may also write it 1231 26, 12 3126 or 123126.
       if (t.n !== undefined && !t.ord) {
         const num = numbersOnly(i);
-        if (num && add(num.y, num.m - 1, num.d, num.end)) { i = num.end; continue; }
+        if (num && add(num.y, num.m - 1, num.d, num.end)) { if (num.alt) found[found.length - 1].alt = num.alt; i = num.end; continue; }
       }
 
       const ahead = (n, unit) => {

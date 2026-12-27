@@ -74,10 +74,10 @@ textarea{width:100%;height:150px;margin-top:10px;font:13px/1.45 ui-monospace,mon
 <p id="sum">Scan a few items first.</p>
 <div class="row"><button id="copy" type="button">Copy results</button><button id="clear" type="button">Start over</button></div>
 <textarea id="log" readonly hidden aria-label="Results to send"></textarea>
-<p class="note">While this is listening, your device's own speech service (Apple or Google) turns the sound into words. This page doesn't record or save anything, and it only looks up product names by barcode.</p>
+<p class="note">While this is listening, your device's own speech service (Apple or Google) turns the sound into words. This page doesn't record or save anything, and it only looks up product names by barcode. The results you copy include the words it heard.</p>
 </main>
 <!-- ShelfWise saves scripts by address, so change the number whenever dates.js changes. -->
-<script src="dates.js?v=2"></script>
+<script src="dates.js?v=3"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -91,7 +91,8 @@ const SPEECH_LAG = 800;
 let items = [];     // {code, name, t, wrong}
 let mentions = [];  // {key, iso, item, t, heard}
 let sessions = [];  // one per time the microphone was opened
-let wanted = false, rec = null, cur = null, retry = 0, quickEnds = 0, wake = null, retryTimer = 0, lastHeard = 0, lastWords = '', problem = '', practiceN = 0, keys = 0, scans = 0;
+let wanted = false, rec = null, cur = null, retry = 0, quickEnds = 0, wake = null, retryTimer = 0, lastHeard = 0, lastWords = '', problem = '', practiceN = 0, keys = 0, scans = 0, unsure = '';
+let phrases = [];   // {id, t, item, text, got} everything heard, for the results
 
 /* ---------- dates ---------- */
 const nice = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); };
@@ -100,6 +101,11 @@ const itemAt = t => { let i = -1; items.forEach((x, k) => { if (x.t <= t) i = k;
 
 function heard(session, group, text, final) {
   const now = Date.now(), found = findDates(text, new Date(), final), pre = session.n + ':' + group + ':';
+  let ph = phrases.find(x => x.id === pre);
+  if (!ph) phrases.push(ph = { id: pre, t: now, item: itemAt(now - SPEECH_LAG) });
+  ph.text = text.trim(); ph.got = found.map(d => d.iso).join(', ');
+  if (found.length) unsure = ''; else if (final && findable(text)) unsure = ph.text;
+  if (found.length || unsure) notBarcode = false;
   found.forEach((d, k) => {
     const key = pre + k;
     let m = mentions.find(x => x.key === key);
@@ -109,11 +115,14 @@ function heard(session, group, text, final) {
       m = { key, item, t: now, heard: '' };
       mentions.push(m);
     }
-    if (m.iso !== d.iso) { m.iso = d.iso; m.heard = text.trim(); if (m.item === items.length - 1) flash(); }
+    if (m.iso !== d.iso) { m.iso = d.iso; m.alt = d.alt; m.heard = text.trim(); if (m.item === items.length - 1) flash(); }
   });
   // A corrected guess can hold fewer dates than an earlier one.
   mentions = mentions.filter(m => !m.key.startsWith(pre) || +m.key.slice(pre.length) < found.length);
 }
+
+// Words that sound like an attempt at a date
+const findable = t => /\d|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(t);
 
 /* ---------- microphone ---------- */
 function open() {
@@ -176,13 +185,16 @@ document.addEventListener('visibilitychange', () => {
 const norm = c => /^\d{12}$/.test(c) ? '0' + c : c;
 function scanned(raw) {
   const code = norm(raw.trim()), last = items[items.length - 1];
-  if (!code || /^SWMODE/i.test(code)) return;
+  if (/^SWMODE/i.test(code)) return;
+  if (!/^\d{6,14}$/.test(code)) { skipped++; notBarcode = true; return draw(); } // a QR code or a piece of one
+  notBarcode = false; unsure = '';
   if (last && last.code === code && Date.now() - last.t < 3000) return; // same item read twice
   const it = { code, name: 'Item ending in ' + code.slice(-4), t: Date.now(), wrong: false };
   items.push(it); draw();
   if (/^\d{8,14}$/.test(code)) fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_en`)
     .then(r => r.json()).then(j => { const n = j.product && (j.product.product_name_en || j.product.product_name); if (n) { it.name = String(n).slice(0, 60); draw(); } }).catch(() => {});
 }
+let skipped = 0, notBarcode = false;
 let buf = '', bufT = 0, bufTimer = 0;
 function endScan() { clearTimeout(bufTimer); const c = buf; buf = ''; if (c.length < 4) return false; scans++; scanned(c); return true; }
 document.addEventListener('keydown', e => {
@@ -239,8 +251,11 @@ function draw() {
   $('nowName').textContent = last ? last.name : d ? 'No item scanned yet' : 'Nothing yet';
   $('nowDate').textContent = d ? (n ? '' : 'Heard ') + nice(d.iso) : last ? (wanted ? 'Say the date' : 'No date yet') : 'Scan something to begin';
   $('nowDate').className = d ? '' : 'wait';
-  $('nowHelp').hidden = n > 0 || !d;
-  $('nowHelp').textContent = 'This date has no item to go to. Scan an item first, or tap the practice button, then say the date.';
+  const help = notBarcode ? 'That was a QR code. Please scan the barcode with the lines.'
+    : unsure ? `I heard "${unsure.slice(-60)}" but couldn't tell the date. Say it again with the name of the month, like "January 15".`
+    : !n && d ? 'This date has no item to go to. Scan an item first, or tap the practice button, then say the date.'
+    : d && d.alt ? `This could also be ${nice(d.alt)}. If that's the right one, say it with the name of the month.` : '';
+  $('nowHelp').hidden = !help; $('nowHelp').textContent = help;
   $('scanner').textContent = scans ? 'Scanner is working' : 'No scan has reached this page yet. If your scanner beeps but nothing shows here, it may be connected to another device.';
   $('none').hidden = n > 0;
   $('rows').replaceChildren(...items.map((it, i) => {
@@ -256,9 +271,10 @@ function draw() {
 function report() {
   const c = numbers(), t0 = sessions[0] ? sessions[0].start : items[0] ? items[0].t : 0, s = t => ((t - t0) / 1000).toFixed(1);
   return ['ShelfWise voice test', `${c.dated} of ${items.length} dated, ${c.wrong} marked wrong, microphone stopped by itself ${c.own} times`,
-    `Scanner: ${keys} keys, ${scans} scans`, `Opened from ${standalone ? 'home-screen icon' : 'browser'}${problem ? ', problem: ' + problem : ''}`, navigator.userAgent, '',
+    `Scanner: ${keys} keys, ${scans} scans, ${skipped} not barcodes`, `Opened from ${standalone ? 'home-screen icon' : 'browser'}${problem ? ', problem: ' + problem : ''}`, navigator.userAgent, '',
     ...items.map((it, i) => { const m = dateOf(i); return `${i + 1}. [${s(it.t)}s] ${it.name}: ${m ? `${m.iso} [${s(m.t)}s] "${m.heard}"` : 'no date'}${it.wrong ? ' WRONG' : ''}`; }),
     ...loose().map(m => `no item: ${m.iso} [${s(m.t)}s] "${m.heard}"`), '',
+    'Heard:', ...phrases.slice(-80).map(p => `[${s(p.t)}s] item ${p.item + 1}: "${p.text}" -> ${p.got || 'no date'}`), '',
     ...sessions.map(x => `mic ${x.n}: ${s(x.start)}s to ${x.end ? s(x.end) + 's' : 'still on'}, ${x.results} results${x.error ? ', ' + x.error : ''}${x.byUser ? ', stopped by you' : ''}`)].join('\n');
 }
 $('go').onclick = () => { ready(); if (wanted) stop(); else start(); draw(); };
@@ -274,7 +290,7 @@ let sure = 0;
 $('clear').onclick = e => {
   const b = e.currentTarget; ready();
   if (items.length && Date.now() - sure > 3000) { sure = Date.now(); b.textContent = 'Tap again to erase'; setTimeout(() => b.textContent = 'Start over', 3000); return; }
-  stop(); items = []; mentions = []; sessions = []; cur = null; lastHeard = 0; problem = ''; practiceN = keys = scans = 0; sure = 0; b.textContent = 'Start over'; $('log').hidden = true; draw();
+  stop(); items = []; mentions = []; sessions = []; phrases = []; unsure = ''; notBarcode = false; skipped = 0; cur = null; lastHeard = 0; problem = ''; practiceN = keys = scans = 0; sure = 0; b.textContent = 'Start over'; $('log').hidden = true; draw();
 };
 if (!SR) problem = 'missing';
 ready();
