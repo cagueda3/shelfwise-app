@@ -277,7 +277,7 @@ body.kbon .sheet .panel{padding-bottom:300px}
 .rcard img{width:84px;height:84px;border-radius:14px;object-fit:cover;flex:none;background:var(--surf2)}
 .rcard .rt{flex:1;min-width:0}.rcard b{display:block;font-size:17px;line-height:1.25}
 .rcard small{display:block;color:var(--ink2);font-size:13px;margin-top:2px}
-.rcard .have{color:var(--basd);font-weight:600}.rcard .need{color:var(--tomd)}
+.rcard .have{color:var(--basd);font-weight:600}.rcard .need{color:var(--tomd)}.rcard .also{color:var(--ink2)}
 .rcard .ra{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.rcard .ra a,.rcard .ra button{font-size:14px;padding:8px 12px;border-radius:12px;text-decoration:none}
 .rbtn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:12px}
 .rmore{margin:14px 0 4px;font-size:14px;color:var(--ink2)}.rmore a{color:var(--basd);font-weight:600}
@@ -707,6 +707,11 @@ function swGate(){
 const LOCS=[['fridge','Fridge'],['freezer','Freezer'],['pantry','Pantry']];
 const LOCNAME=Object.fromEntries(LOCS);
 const KEEP={fridge:7,freezer:120,pantry:180};
+const SOON_DAYS=7;   // one "use soon" window everywhere: Kitchen tile, tab badge, home card, row tags (and the daily alert)
+// Safer first guesses for fridge food with no label date (USDA FoodKeeper). Anything else uses KEEP.
+const GUESS=[[/\b(leftovers?|cooked)\b/i,4],[/\braw\b.*\b(chicken|turkey|beef|pork)\b|\bground (beef|turkey|chicken|pork|meat)\b|\b(chicken|turkey) (breasts?|thighs?|wings?|legs?|drumsticks?)\b|\bsteaks?\b|\bpork chops?\b/i,2],[/\b(fish|salmon|tilapia|cod|shrimp|scallops?|seafood)\b/i,2],[/\b(deli|lunch ?meat|cold cuts?)\b/i,5]];
+const GUESS_NOT=/\b(sauce|sticks?|cakes?|oil|broth|stock|soup|seasoning|flavou?r(ed)?|dip)\b/i;
+function guessDays(name,l,p){if(p&&p.shelfDays)return p.shelfDays;if(l==='fridge'&&!GUESS_NOT.test(name||''))for(const [re,n] of GUESS)if(re.test(name||''))return n;return KEEP[l]}
 const QUICK=[['3 days',3],['1 week',7],['2 weeks',14],['1 month',30],['3 months',90],['6 months',180],['1 year',365]];
 const S={items:{},products:{},log:{},list:{}};
 let db=null,sample=null,canImg=false;
@@ -722,7 +727,8 @@ const daysTo=s=>{if(!s||typeof s!=='string')return null;const [y,m,d]=s.split('-
 const useBy=v=>(v.expSrc==='est'?'about ':'')+nice(v.exp);
 // A guessed date for something in the pantry never raises an alarm; real dates and fridge/freezer guesses do.
 const alarmDays=v=>{if(!(v.qty>0))return null;const d=daysTo(v.exp);if(d===null)return null;if(v.expSrc==='est'&&v.loc==='pantry')return null;return d};
-const nice=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString(undefined,{month:'short',day:'numeric'})};
+const nice=s=>{const [y,m,d]=s.split('-').map(Number);const n=daysTo(s);   // the year shows when the date isn't in the next 10 months
+  return new Date(y,m-1,d).toLocaleDateString(undefined,n!==null&&n>=-60&&n<=300?{month:'short',day:'numeric'}:{month:'short',day:'numeric',year:'numeric'})};
 const ago=t=>{const s=(Date.now()-t)/1e3;if(s<60)return'just now';if(s<3600)return Math.floor(s/60)+'m ago';if(s<86400)return Math.floor(s/3600)+'h ago';return new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'})};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const norm=c=>{c=String(c).trim();if(/^\d+$/.test(c)&&c.length===12)c='0'+c;return c};
@@ -829,14 +835,16 @@ function useOne(code,kind='out',n=perScan){
 }
 function addStock(code,info,qty,l,exp,alt){
   const id=itemId(code,l);const cur=S.items[id];const p=product(code)||{};
-  const est=addDays(p.shelfDays||KEEP[l]);
-  const keep=!exp&&cur&&cur.qty>0&&cur.exp&&cur.exp<est;
-  const e=exp||(keep?cur.exp:est),src=exp?'set':keep?(cur.expSrc||'set'):'est';
+  const est=addDays(guessDays(info.name,l,p));
+  // Keep the earlier date of a package that's still good. A date that has already passed belongs to a package that's gone, so the new one's date wins.
+  const live=cur&&cur.qty>0&&cur.exp&&cur.exp>=ymd(new Date());
+  const keep=!!(live&&cur.exp<(exp||est));
+  const e=keep?cur.exp:(exp||est),src=keep?(cur.expSrc||'set'):exp?'set':'est';
   const nv={code,name:info.name,brand:info.brand||'',loc:l,qty:(cur?cur.qty:0)+qty,exp:e,expSrc:src,updated:Date.now(),added:cur?.added||Date.now()};
   if(cur&&cur.min)nv.min=cur.min;
   put('items',id,nv);const lid=logIt('in',nv,id,qty);syncList(code);
   feedback(true,'in');const bn=swBoughtNote(code);swMarkAdd();
-  result('in',`Added ${qty} · ${nv.name}${alt?' → '+LOCNAME[l]:''}`,`${nv.qty} in the ${LOCNAME[l].toLowerCase()} · use by ${useBy(nv)}${bn}`,lid,swAddActs(code,id,lid,qty,alt));
+  result('in',`Added ${qty} · ${nv.name}${alt?' → '+LOCNAME[l]:''}`,`${nv.qty} in the ${LOCNAME[l].toLowerCase()} · use by ${useBy(nv)}${keep&&exp?' (the older one)':''}${bn}`,lid,swAddActs(code,id,lid,qty,alt));
 }
 function handleCode(raw,photo){
   if(swModeCard(raw))return;
@@ -1077,11 +1085,11 @@ $('lCopy').onclick=async()=>{const t=$('lText').value||'(empty)';
 
 /* ---------- B5: use this week ---------- */
 function renderWeek(){
-  const rows=Object.entries(S.items).map(([id,v])=>[id,v,alarmDays(v)]).filter(([,,d])=>d!==null&&d<=7).sort((a,b)=>a[2]-b[2]);
+  const rows=Object.entries(S.items).map(([id,v])=>[id,v,alarmDays(v)]).filter(([,,d])=>d!==null&&d<=SOON_DAYS).sort((a,b)=>a[2]-b[2]);
   const n=Object.keys(S.list).length;
   if(!rows.length&&!n){$('week').hidden=true;return}
   $('week').hidden=false;
-  $('week').innerHTML=`<h2>${rows.length?'Use this week':'All good this week'}${n?`<button type="button" data-go="list">${n} to buy ›</button>`:''}</h2>`+
+  $('week').innerHTML=`<h2>${rows.length?'Use soon':'All good this week'}${n?`<button type="button" data-go="list">${n} to buy ›</button>`:''}</h2>`+
     (rows.length?`<ul class="rows">${rows.slice(0,4).map(([id,v])=>`<li class="tap" data-id="${esc(id)}"><div class="av ${esc(v.loc)}">${esc(initial(v.name))}</div><div class="nm"><b>${esc(v.name)}</b><small>${expTag(v)}Use by ${esc(useBy(v))}</small></div></li>`).join('')}</ul>`:'<p class="note" style="margin:2px 2px 10px">Nothing needs using up soon.</p>');
 }
 $('week').onclick=e=>{const g=e.target.closest('[data-go]');if(g){showTab(g.dataset.go);return}const li=e.target.closest('li[data-id]');if(li)openEdit(li.dataset.id)};
@@ -1196,7 +1204,7 @@ $('groups').onclick=e=>{
   const li=e.target.closest('li[data-id]');if(!li)return;const id=li.dataset.id;const it=S.items[id];if(!it)return;
   const b=e.target.closest('button[data-d]');
   if(b){const d=+b.dataset.d;const q=Math.min(999,Math.max(0,it.qty+d));if(q===it.qty)return;const nv={...it,qty:q,updated:Date.now()};
-    if(d>0&&it.qty===0){const p=product(it.code);nv.exp=addDays((p&&p.shelfDays)||KEEP[it.loc]);nv.expSrc='est'}
+    if(d>0&&it.qty===0){const p=product(it.code);nv.exp=addDays(guessDays(it.name,it.loc,p));nv.expSrc='est'}
     if(d<0)return useItem(id,1);
     put('items',id,nv);const lid=logIt('in',nv,id,q-it.qty);syncList(it.code);feedback(true);
     result('in',`Added 1 · ${it.name}`,`${q} in the ${LOCNAME[it.loc].toLowerCase()}`,lid);return}
@@ -1208,7 +1216,7 @@ function expTag(it){
   const d=alarmDays(it);if(d===null)return'';
   if(d<0)return'<span class="tag bad">Expired</span>';
   if(d===0)return'<span class="tag bad">Today</span>';
-  if(d<=3)return`<span class="tag soon">${d===1?'Tomorrow':d+' days'}</span>`;return'';
+  if(d<=SOON_DAYS)return`<span class="tag soon">${d===1?'Tomorrow':d+' days'}</span>`;return'';
 }
 function itemRow([id,v]){
   const meta=v.qty>0&&v.exp?'Use by '+useBy(v):v.qty>0?'':'On your shopping list';
@@ -1217,7 +1225,7 @@ function itemRow([id,v]){
 function renderItems(){
   const all=Object.entries(S.items);
   const stock=all.filter(([,v])=>v.qty>0&&!(alarmDays(v)<0));  // expired things aren't counted as in stock
-  const soon=all.filter(([,v])=>{const d=alarmDays(v);return d!==null&&d<=3});  // includes expired
+  const soon=all.filter(([,v])=>{const d=alarmDays(v);return d!==null&&d<=SOON_DAYS});  // includes expired
   const out=all.filter(([,v])=>v.qty<=0);
   $('stats').innerHTML=[['all','In stock',stock.length,''],['soon','Use soon',soon.length,soon.length?'warn':''],['out','Used up',out.length,out.length?'bad':'']]
     .map(([k,n,c,cl])=>`<button class="stat ${cl}${filter===k&&k!=='all'?' on':''}" data-f="${k}"><b class="num">${c}</b><span>${n}</span></button>`).join('');
@@ -1498,7 +1506,22 @@ $('lkBtn').onclick=()=>{if(!ctx||ctx.kind!=='new')return;const code=ctx.code;clo
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
 /* ---------- opened and partly used items ---------- */
-const OPEN_DAYS={fridge:7,freezer:60,pantry:null};   // once opened, fridge things last about a week
+const OPEN_DAYS={fridge:7,freezer:60,pantry:null};   // once opened, most fridge things keep up to a week
+// Shorter limits once opened (foodsafety.gov, Clemson HGIC, NDSU). Checked by name before the general fridge week.
+const OPEN_KW=[[/\b(deli|lunch ?meat|cold cuts?|ham|turkey|bologna|salami|hot ?dogs?|leftovers?)\b/i,4],
+  [/\b(tuna|salmon|sardines?|spam|corned beef|vienna|crab|shrimp|seafood|clams?|chicken)\b/i,3],
+  [/\b(evaporated|condensed)\b/i,5]];
+function openDays(name,l){const d=OPEN_DAYS[l];if(l!=='fridge'||!d)return d;for(const [re,n] of OPEN_KW)if(re.test(name||''))return n;return d}
+function dayPlus(s,n){const [y,m,d]=s.split('-').map(Number);const t=new Date(y,m-1,d);t.setDate(t.getDate()+n);return ymd(t)}
+// Once something is opened (or partly used), its use-by can't be later than "opened + how long opened food keeps" (Stage 3).
+function swOpenCap(){
+  if(!sheetOpened)return;const nm=$('fName').value.trim(),days=openDays(nm,sheetLoc);
+  if(!days){if(sheetLoc==='pantry')think('Cans and jars usually need the fridge once opened. If this one does, tap Fridge and the use-by will shorten.');return}
+  const lim=dayPlus(sheetOpened,days),cur=$('fExp').value;if(cur&&cur<=lim)return;$('fExp').value=lim;
+  const kw=sheetLoc==='fridge'&&days!==OPEN_DAYS.fridge;
+  think(kw?`Opened ${nm||'this'} usually keeps about ${days} days in the fridge, so the use-by moved to ${nice(lim)}. Change it if the label says otherwise.`
+    :sheetLoc==='fridge'?`Most opened foods keep 3 to 7 days in the fridge (deli meat and leftovers 3 to 4), so the use-by moved to ${nice(lim)}. Change it if the label says otherwise.`
+    :`Opened things in the ${LOCNAME[sheetLoc].toLowerCase()} usually keep about ${days} days, so the use-by moved to ${nice(lim)}.`)}
 let sheetOpened='',sheetLeft=1;
 const AMT={1:'Full',0.75:'¾ left',0.5:'½ left',0.25:'¼ left'};
 function openTag(v){if(!(v.qty>0))return'';const t=[];if(v.opened)t.push('Opened');if(v.left!=null&&v.left<1)t.push(AMT[v.left]||'');return t.length?`<span class="tag open">${esc(t.join(' · '))}</span>`:''}
@@ -1509,17 +1532,15 @@ function swOpenInit(it){
 }
 function swOpenFields(q){const o={};if(q>0&&sheetOpened)o.opened=sheetOpened;if(q>0&&sheetLeft<1)o.left=sheetLeft;return o}
 $('fOpen').onclick=e=>{const b=e.target.closest('[data-o]');if(!b)return;
-  if(b.dataset.o==='1'&&!sheetOpened){sheetOpened=ymd(new Date());
-    const days=OPEN_DAYS[sheetLoc];
-    if(days){const lim=addDays(days),cur=$('fExp').value;if(!cur||cur>lim){$('fExp').value=lim;think(`Opened things in the ${LOCNAME[sheetLoc].toLowerCase()} usually keep about ${days===7?'a week':days+' days'}, so the use-by moved to ${nice(lim)}. Change it if the label says otherwise.`)}}
-  }else if(b.dataset.o==='0'){sheetOpened='';think('')}
+  if(b.dataset.o==='1'&&!sheetOpened){sheetOpened=ymd(new Date());swOpenCap()}else if(b.dataset.o==='0'){sheetOpened='';think('')}
   drawOpen()};
-$('fLeft').onclick=e=>{const b=e.target.closest('[data-amt]');if(!b)return;sheetLeft=+b.dataset.amt;if(sheetLeft<1&&!sheetOpened)sheetOpened=ymd(new Date());drawOpen()};
+$('fLeft').onclick=e=>{const b=e.target.closest('[data-amt]');if(!b)return;sheetLeft=+b.dataset.amt;if(sheetLeft<1&&!sheetOpened){sheetOpened=ymd(new Date());swOpenCap()}drawOpen()};   // ½ left means it's open, so the opened limit applies too
+$('fLoc').addEventListener('click',e=>{if(e.target.closest('[data-l]')&&ctx&&ctx.kind==='edit')swOpenCap()});
 
 /* ---------- What can I make? (recipes from TheMealDB, free for personal use) ---------- */
 const MEALDB='https://www.themealdb.com/api/json/v1/1/';
 const STAPLES=['salt','pepper','black pepper','water','olive oil','vegetable oil','oil','sugar','butter','garlic','onion','flour','plain flour','egg','eggs','milk'];
-const SYN=[[/broth/,'stock'],[/all ?purpose flour/,'plain flour'],[/diced tomato|petite.*tomato|crushed tomato/,'chopped tomatoes'],[/tomato sauce/,'tomato puree'],[/corn ?meal/,'cornmeal'],[/light brown sugar|brown sugar/,'brown sugar'],[/cooking spray|no-stick/,'vegetable oil'],[/pink beans|pinto/,'pinto beans'],[/pigeon peas/,'peas'],[/sun ?dried tomato/,'sun-dried tomatoes'],[/whole milk|2% milk/,'milk'],[/creamer/,'cream'],[/cream style.*corn|sweet corn.*cream/,'sweetcorn'],[/bacon grease/,'lard'],[/baked beans/,'baked beans']];
+const SYN=[[/broth/,'stock'],[/all ?purpose flour/,'plain flour'],[/diced tomato|petite.*tomato|crushed tomato/,'chopped tomatoes'],[/tomato sauce/,'tomato puree'],[/corn ?meal/,'cornmeal'],[/light brown sugar|brown sugar/,'brown sugar'],[/cooking spray|no-stick/,'vegetable oil'],[/pink beans|pinto/,'pinto beans'],[/pigeon peas/,'peas'],[/sun ?dried tomato/,'sun-dried tomatoes'],[/whole milk|2% milk/,'milk'],[/cream style.*corn|sweet corn.*cream/,'sweetcorn'],[/bacon grease/,'lard'],[/baked beans/,'baked beans']];
 async function mealJSON(path){const r=await fetch(MEALDB+path,{cache:'force-cache'});if(!r.ok)throw new Error('recipes '+r.status);return r.json()}
 async function ingredientList(){
   try{const c=JSON.parse(localStorage.getItem('shelfwise-mealdb-ingr')||'null');if(c&&Date.now()-c.t<7*864e5)return c.v}catch(e){}
@@ -1527,13 +1548,19 @@ async function ingredientList(){
   try{localStorage.setItem('shelfwise-mealdb-ingr',JSON.stringify({t:Date.now(),v}))}catch(e){}
   return v;
 }
+// Mixes, soups, juices and flavored things aren't their base food (corn muffin mix isn't corn). Stage 3.
+const NOT_BASE=/\b(mix|soup|juice|flakes|starch|creamer|substitute|flavou?r(ed)?|cereal|chips|crackers?|cookies?|cookie|candy|bars?|drink|dressing|syrup|chocolate|seasoning|banana peppers?)\b/;
+const wordsOf=s=>lnWords(s).map(w=>w.replace(/(es|s)$/,''));
+function sameFood(a,b){const A=new Set(wordsOf(a)),B=wordsOf(b);if(!A.size||!B.length)return false;let n=0;for(const w of B)if(A.has(w))n++;return n/Math.max(A.size,B.length)>=0.67}
 function matchIngredient(name,list){
   let n=String(name).toLowerCase().replace(/,.*$/,'').replace(/\b(organic|no salt added|premium|original|goya|large|extra|julienne cut|with .*$)\b/g,' ');
   for(const [re,to] of SYN)if(re.test(String(name).toLowerCase()))return list.find(x=>x.toLowerCase()===to)||to;
   // Whole-word match on the longest ingredient name first ("Wild-Caught Gourmet Tuna" -> Tuna)
   const nn=' '+n.replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ')+' ';
-  const whole=list.filter(x=>x.length>3&&nn.includes(' '+x.toLowerCase()+' ')).sort((a,b)=>b.length-a.length)[0];
+  const made=NOT_BASE.test(nn);
+  const whole=list.filter(x=>x.length>3&&nn.includes(' '+x.toLowerCase()+' ')&&(!made||NOT_BASE.test(' '+x.toLowerCase()+' '))).sort((a,b)=>b.length-a.length)[0];
   if(whole)return whole;
+  if(made)return null;
   let best=null,bs=0;
   for(const ing of list){const s=likeness(n,ing);const exact=n.includes(ing.toLowerCase())?0.3:0;if(s+exact>bs){bs=s+exact;best=ing}}
   return bs>=0.6?best:null;
@@ -1558,15 +1585,16 @@ async function openRecipes(){
     const top=[...hits.values()].sort((a,b)=>b.n-a.n||a.pri-b.pri).slice(0,12);
     if(!top.length){body.innerHTML='<p class="note">No recipes found right now. Try again later.</p>';return}
     const full=(await Promise.all(top.map(h=>mealJSON('lookup.php?i='+h.m.idMeal).then(j=>j.meals&&j.meals[0]).catch(()=>null)))).filter(Boolean);
-    const scored=full.map(m=>{const ings=mealIngredients(m);const got=[],need=[];
-      for(const x of ings){const k=x.n.toLowerCase();if(have.has(k)||[...have.keys()].some(h=>likeness(h,k)>=0.67))got.push(x.n);else if(STAPLES.includes(k))continue;else need.push(x.n)}
-      return {m,got,need,total:got.length+need.length}}).sort((a,b)=>a.need.length-b.need.length||b.got.length-a.got.length);
+    const scored=full.map(m=>{const ings=mealIngredients(m);const got=[],need=[],also=[];
+      for(const x of ings){const k=x.n.toLowerCase();if(have.has(k)||[...have.keys()].some(h=>sameFood(h,k)))got.push(x.n);else if(STAPLES.includes(k)){if(k!=='water')also.push(x.n.toLowerCase())}else need.push(x.n)}
+      return {m,got,need,also,total:got.length+need.length}}).sort((a,b)=>a.need.length-b.need.length||b.got.length-a.got.length);
     window.__recipes=scored;
     const names=(scored[0]&&scored[0].got.length?scored[0].got:[...have.values()].map(v=>v.ing)).slice(0,2);
     body.innerHTML=scored.map((r,i)=>`<div class="rcard">${mealPic(r.m.strMealThumb)?`<img src="${esc(mealPic(r.m.strMealThumb))}/preview" data-full="${esc(mealPic(r.m.strMealThumb))}" alt="" loading="lazy">`:''}<div class="rt"><b>${esc(r.m.strMeal)}</b>
       <small>${esc([r.m.strArea,r.m.strCategory].filter(Boolean).join(' · '))}</small>
       <small class="have">You have ${r.got.length} of ${r.total}: ${esc(r.got.slice(0,5).join(', '))}</small>
-      ${r.need.length?`<small class="need">You'd need: ${esc(r.need.join(', '))}</small>`:'<small class="have">You have everything!</small>'}
+      ${r.need.length?`<small class="need">You'd need: ${esc(r.need.join(', '))}</small>`:r.also.length?'<small class="have">You have the main things.</small>':'<small class="have">You have everything!</small>'}
+      ${r.also.length?`<small class="also">Also uses: ${esc(r.also.join(', '))} (check you have them)</small>`:''}
       <div class="ra"><a class="b pri" href="${esc(webLink(r.m.strSource)||('https://www.themealdb.com/meal/'+encodeURIComponent(r.m.idMeal)))}" target="_blank" rel="noopener">Open recipe</a>${webLink(r.m.strYoutube)?`<a class="b" href="${esc(webLink(r.m.strYoutube))}" target="_blank" rel="noopener">Video</a>`:''}${r.need.length?`<button type="button" class="b" data-need="${i}">Add ${r.need.length} to list</button>`:''}</div></div></div>`).join('')+
       `<p class="rmore">Want the highest-rated ones? <a href="https://www.allrecipes.com/search?q=${encodeURIComponent(names.slice(0,2).join(' '))}" target="_blank" rel="noopener">See top-rated recipes with ${esc(names.slice(0,2).join(' and '))} on Allrecipes ›</a></p>`;
   }catch(e){body.innerHTML='<p class="note">Couldn’t reach the recipe site. Check your internet and try again.</p>'}
@@ -1591,7 +1619,7 @@ function swStatus(st){syncLabel();
 setInterval(()=>{if(window.SWS&&window.SWS.failSince)syncLabel()},15000);
 
 /* ---------- download a copy + version (Dec 24) ---------- */
-const SW_VERSION='2026-12-24';
+const SW_VERSION='2026-12-27';
 const LASTCOPY='shelfwise-last-copy';
 function dlNote(){const el=$('dlNote');if(!el)return;let t=0;try{t=+localStorage.getItem(LASTCOPY)||0}catch(e){}
   const old=!t||swNow()-t>30*864e5;
