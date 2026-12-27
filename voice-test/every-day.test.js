@@ -1,0 +1,12 @@
+// node voice-test/every-day.test.js : every day of the next 3 years, in every format a phone may write it
+const {findDates}=require('./dates.js');const now=new Date(2026,11,27,13);
+const M=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const O=['','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'];
+const w=n=>n<20?O[n]:['','','twenty','thirty'][n/10|0]+(n%10?' '+O[n%10]:'');const p2=n=>String(n).padStart(2,'0');const th=d=>d+(d>3&&d<21?'th':['th','st','nd','rd'][d%10]||'th');
+const F={'March 27, 2027':(m,d,y)=>`${M[m-1]} ${d}, ${y}`,'March 27th 2027':(m,d,y)=>`${M[m-1]} ${th(d)} ${y}`,'March 27 27':(m,d,y)=>`${M[m-1]} ${d} ${y%100}`,'March 27th 27':(m,d,y)=>`${M[m-1]} ${th(d)} ${y%100}`,
+'March 2727':(m,d,y)=>`${M[m-1]} ${d}${y%100}`,'words, month name':(m,d,y)=>`${M[m-1]} ${w(d)} twenty ${w(y%100)}`,'words, month name, short year':(m,d,y)=>`${M[m-1]} ${w(d)} ${w(y%100)}`,'3 27 27':(m,d,y)=>`${m} ${d} ${y%100}`,'3 27 2027':(m,d,y)=>`${m} ${d} ${y}`,'3 27 20 27':(m,d,y)=>`${m} ${d} 20 ${y%100}`,
+'3/27/27':(m,d,y)=>`${m}/${d}/${y%100}`,'3/27/2027':(m,d,y)=>`${m}/${d}/${y}`,'3-27-27':(m,d,y)=>`${m}-${d}-${y%100}`,'3/27 27':(m,d,y)=>`${m}/${d} ${y%100}`,'3:27 27':(m,d,y)=>`${m}:${p2(d)} ${y%100}`,'words, numbers':(m,d,y)=>`${w(m)} ${w(d)} ${w(y%100)}`,
+'0327 27':(m,d,y)=>`${p2(m)}${p2(d)} ${y%100}`,'032727':(m,d,y)=>`${p2(m)}${p2(d)}${y%100}`,'3 2727':(m,d,y)=>`${m} ${d}${y%100}`,'327 27':(m,d,y)=>`${m}${d} ${y%100}`,'32727':(m,d,y)=>`${m}${d}${y%100}`,'3272027':(m,d,y)=>`${m}${d}${y}`,'3-2727':(m,d,y)=>`${m}-${d}${y%100}`};
+let days=0;const R={};for(let t=new Date(2026,11,27);t<new Date(2029,11,27);t.setDate(t.getDate()+1)){days++;const m=t.getMonth()+1,d=t.getDate(),y=t.getFullYear(),want=`${y}-${p2(m)}-${p2(d)}`;
+for(const f in F){const r=R[f]||={right:0,flag:0,silent:[],none:[]};const s=F[f](m,d,y),g=findDates(s,now,true);if(g.length===1&&g[0].iso===want)r.right++;else if(g.length===1&&g[0].alt===want)r.flag++;else if(!g.length)r.none.push(s);else r.silent.push(s+'->'+g.map(x=>x.iso))}}
+console.log(days,'days');for(const f in R){const r=R[f];console.log(f.padEnd(30),'right',r.right,'| wrong but asks',r.flag,'| not understood',r.none.length,r.none.slice(0,3).join(';'),'| WRONG SILENTLY',r.silent.length,r.silent.slice(0,4).join('; '))}

@@ -64,7 +64,7 @@ textarea{width:100%;height:150px;margin-top:10px;font:13px/1.45 ui-monospace,mon
 <li>Scan an item, say its date, then scan the next one. Do about 10.</li>
 <li>If a date comes out wrong, tap Wrong beside it. Then send me the results.</li>
 </ol>
-<p class="note">You can say "January 9", "June 2027", or just numbers with the year, like "12 31 26" for December 31, 2026. If it mishears you, say the date again before the next scan. Say nothing if an item has no date.</p>
+<p class="note">You can say "March 27 2027", "3 27 27" or "March 27 27". Always say the year. If it mishears you, say the date again before the next scan. Say nothing if an item has no date.</p>
 
 <h2 id="count">Your items</h2>
 <ul id="rows"></ul>
@@ -77,7 +77,7 @@ textarea{width:100%;height:150px;margin-top:10px;font:13px/1.45 ui-monospace,mon
 <p class="note">While this is listening, your device's own speech service (Apple or Google) turns the sound into words. This page doesn't record or save anything, and it only looks up product names by barcode. The results you copy include the words it heard.</p>
 </main>
 <!-- ShelfWise saves scripts by address, so change the number whenever dates.js changes. -->
-<script src="dates.js?v=3"></script>
+<script src="dates.js?v=4"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -100,10 +100,22 @@ const dateOf = i => { let best = null; for (const m of mentions) if (m.item === 
 const itemAt = t => { let i = -1; items.forEach((x, k) => { if (x.t <= t) i = k; }); return i; };
 
 function heard(session, group, text, final) {
-  const now = Date.now(), found = findDates(text, new Date(), final), pre = session.n + ':' + group + ':';
+  const now = Date.now();
+  let found = findDates(text, new Date(), final), pre = session.n + ':' + group + ':';
   let ph = phrases.find(x => x.id === pre);
   if (!ph) phrases.push(ph = { id: pre, t: now, item: itemAt(now - SPEECH_LAG) });
-  ph.text = text.trim(); ph.got = found.map(d => d.iso).join(', ');
+  ph.text = text.trim(); ph.last = now;
+  // A pause can split one date in two: "March 27", then "2027". Put the halves back together.
+  const prev = phrases[phrases.indexOf(ph) - 1];
+  if (prev && prev.item === ph.item && ph.t - prev.last < 4000 && prev.open && !found.some(d => !d.noYear)) {
+    const both = findDates(prev.text + ' ' + ph.text, new Date(), final);
+    if (both.length && !both[both.length - 1].noYear) {
+      mentions = mentions.filter(m => !m.key.startsWith(pre)); // anything the second half alone had suggested
+      found = both; pre = prev.id; text = prev.text + ' ' + ph.text;
+    }
+  }
+  ph.open = !found.length || !!found[found.length - 1].noYear; // still waiting for the rest of a date
+  ph.got = found.map(d => d.iso).join(', ');
   if (found.length) unsure = ''; else if (final && findable(text)) unsure = ph.text;
   if (found.length || unsure) notBarcode = false;
   found.forEach((d, k) => {
@@ -115,7 +127,8 @@ function heard(session, group, text, final) {
       m = { key, item, t: now, heard: '' };
       mentions.push(m);
     }
-    if (m.iso !== d.iso) { m.iso = d.iso; m.alt = d.alt; m.heard = text.trim(); if (m.item === items.length - 1) flash(); }
+    if (m.iso !== d.iso) { m.iso = d.iso; if (m.item === items.length - 1) flash(); }
+    m.alt = d.alt; m.noYear = d.noYear; m.heard = text.trim();
   });
   // A corrected guess can hold fewer dates than an earlier one.
   mentions = mentions.filter(m => !m.key.startsWith(pre) || +m.key.slice(pre.length) < found.length);
@@ -254,7 +267,8 @@ function draw() {
   const help = notBarcode ? 'That was a QR code. Please scan the barcode with the lines.'
     : unsure ? `I heard "${unsure.slice(-60)}" but couldn't tell the date. Say it again with the name of the month, like "January 15".`
     : !n && d ? 'This date has no item to go to. Scan an item first, or tap the practice button, then say the date.'
-    : d && d.alt ? `This could also be ${nice(d.alt)}. If that's the right one, say it with the name of the month.` : '';
+    : d && d.alt ? `This could also be ${nice(d.alt)}. If that's the right one, say it with the name of the month and the full year.`
+    : d && d.noYear ? `I didn't hear a year, so I used ${d.iso.slice(0, 4)}. If that's wrong, say the whole date again.` : '';
   $('nowHelp').hidden = !help; $('nowHelp').textContent = help;
   $('scanner').textContent = scans ? 'Scanner is working' : 'No scan has reached this page yet. If your scanner beeps but nothing shows here, it may be connected to another device.';
   $('none').hidden = n > 0;
@@ -272,7 +286,7 @@ function report() {
   const c = numbers(), t0 = sessions[0] ? sessions[0].start : items[0] ? items[0].t : 0, s = t => ((t - t0) / 1000).toFixed(1);
   return ['ShelfWise voice test', `${c.dated} of ${items.length} dated, ${c.wrong} marked wrong, microphone stopped by itself ${c.own} times`,
     `Scanner: ${keys} keys, ${scans} scans, ${skipped} not barcodes`, `Opened from ${standalone ? 'home-screen icon' : 'browser'}${problem ? ', problem: ' + problem : ''}`, navigator.userAgent, '',
-    ...items.map((it, i) => { const m = dateOf(i); return `${i + 1}. [${s(it.t)}s] ${it.name}: ${m ? `${m.iso} [${s(m.t)}s] "${m.heard}"` : 'no date'}${it.wrong ? ' WRONG' : ''}`; }),
+    ...items.map((it, i) => { const m = dateOf(i); return `${i + 1}. [${s(it.t)}s] ${it.name}: ${m ? `${m.iso} [${s(m.t)}s] "${m.heard}"` : 'no date'}${m && m.noYear ? ' (no year heard)' : ''}${it.wrong ? ' WRONG' : ''}`; }),
     ...loose().map(m => `no item: ${m.iso} [${s(m.t)}s] "${m.heard}"`), '',
     'Heard:', ...phrases.slice(-80).map(p => `[${s(p.t)}s] item ${p.item + 1}: "${p.text}" -> ${p.got || 'no date'}`), '',
     ...sessions.map(x => `mic ${x.n}: ${s(x.start)}s to ${x.end ? s(x.end) + 's' : 'still on'}, ${x.results} results${x.error ? ', ' + x.error : ''}${x.byUser ? ', stopped by you' : ''}`)].join('\n');

@@ -63,6 +63,7 @@
 
     const okYear = n => n >= thisYear - 1 && n <= thisYear + 20;
     const add = (y, m, d, end, monthOnly) => {
+      const noYear = y === null;
       if (y === null) {
         y = thisYear - 1;
         const oldest = new Date(today); oldest.setDate(oldest.getDate() - PASSED_DAYS);
@@ -74,7 +75,7 @@
       }
       if (d === null) d = lastDay(y, m);
       if (m < 0 || m > 11 || d < 1 || d > lastDay(y, m)) return false;
-      found.push({ iso: iso(new Date(y, m, d)), end, monthOnly: !!monthOnly });
+      found.push({ iso: iso(new Date(y, m, d)), end, monthOnly: !!monthOnly, noYear });
       return true;
     };
     // A year at position i: 2027, "twenty twenty seven" (20, 27) or, when allowed, a plain 27.
@@ -103,6 +104,10 @@
         const y = 2000 + a.n % 100, d = Math.floor(a.n / 100);
         if (okYear(y) && real(y, t.n, d)) return { y, m: t.n, d, end: i + 2 };
       }
+      // "3 2027": three twenty, twenty seven. The same words can mean March 2027.
+      if (t.n >= 1 && t.n <= 12 && (!t.len || t.len <= 2) && a && a.len === 4 && okYear(a.n) && Math.floor(a.n / 100) === 20) {
+        return { y: a.n, m: t.n, d: 20, end: i + 2, alt: iso(new Date(a.n, t.n, 0)) };
+      }
       // "115 27" and "11527": cut the digits into month, day and year.
       const cuts = (digits, y, end) => {
         const ways = [];
@@ -128,6 +133,14 @@
       if (t.len >= 4 && t.len <= 8 && !okYear(t.n) && (t.len > 4 || final)) {
         return best([2, 4].flatMap(yl => cuts(t.str.slice(0, -yl), +t.str.slice(-yl) + (yl === 2 ? 2000 : 0), i + 1)));
       }
+      // Split in an odd place, like "3-2727": put the digits back together and cut them again.
+      if (final) {
+        let k = i, digits = '';
+        while (T[k] && (T[k].s || (T[k].n !== undefined && !T[k].ord))) { if (!T[k].s) digits += T[k].str || T[k].n; k++; }
+        if (k > i + 1 && digits.length >= 5 && digits.length <= 8) {
+          return best([2, 4].flatMap(yl => cuts(digits.slice(0, -yl), +digits.slice(-yl) + (yl === 2 ? 2000 : 0), k)));
+        }
+      }
       return null;
     };
 
@@ -139,12 +152,18 @@
         if (T[j] && T[j].w === 'the') j++;
         const d = T[j];
         const y1 = yearAt(j, false);
-        // "June 2027", but not "June 20" followed by a new date
-        if (y1 && !(y1.used === 2 && yearAt(j + 1, false))) { if (add(y1.y, t.m, null, j + y1.used, true)) { i = j + y1.used; continue; } }
+        // "June 2027" is a month and year, but "June 20 27" written apart is the 20th.
+        const apart = y1 && y1.used === 2 && (d.len || yearAt(j + 1, false));
+        if (y1 && !apart && add(y1.y, t.m, null, j + y1.used, true)) {
+          // Said out loud, "June 2027" and "June 20, 27" are the same words.
+          if (Math.floor(y1.y / 100) === 20) found[found.length - 1].alt = iso(new Date(y1.y, t.m, 20));
+          i = j + y1.used; continue;
+        }
         if (d && d.n >= 1 && d.n <= 31) {
-          const y = T[j + 1] && T[j + 1].s ? null : yearAt(j + 1, true);
-          const monthNext = y && T[j + 1 + y.used] && T[j + 1 + y.used].s; // "January 9 1/20": the 1 isn't a year
-          const end = j + 1 + (y && !monthNext ? y.used : 0);
+          const k = T[j + 1] && /^(of|in|and|year)$/.test(T[j + 1].w || '') ? j + 2 : j + 1;
+          const y = T[k] && T[k].s ? null : yearAt(k, true);
+          const monthNext = y && T[k + y.used] && T[k + y.used].s; // "January 9 1/20": the 1 isn't a year
+          const end = (y && !monthNext ? k : j + 1) + (y && !monthNext ? y.used : 0);
           if (add(y && !monthNext ? y.y : null, t.m, d.n, end)) { i = end; continue; }
         }
         // "January 927" is how "January 9, 27" is sometimes written down
@@ -170,7 +189,12 @@
 
       // 1/9, 1/9/27, 1/9/2027, 6/2027
       if (t.n >= 1 && t.n <= 12 && a && a.s && b && b.n !== undefined) {
-        if (okYear(b.n)) { add(b.n, t.n - 1, null, i + 3, true); i += 3; continue; }
+        if (okYear(b.n)) { // 3/2027 is a month and year, or three twenty, twenty seven
+          add(b.n, t.n - 1, null, i + 3, true);
+          if (Math.floor(b.n / 100) === 20) found[found.length - 1].alt = iso(new Date(b.n, t.n - 1, 20));
+          i += 3; continue;
+        }
+        if ((b.len === 3 || b.len === 4) && okYear(2000 + b.n % 100) && add(2000 + b.n % 100, t.n - 1, Math.floor(b.n / 100), i + 3)) { i += 3; continue; } // "3-2727"
         const y = T[i + 3] && T[i + 3].s ? yearAt(i + 4, true) : null;
         const loose = !y && !(T[i + 3] && T[i + 3].s) && !(T[i + 4] && T[i + 4].s) ? yearAt(i + 3, true) : null; // "12/31 26"
         if (loose && add(loose.y, t.n - 1, b.n, i + 3 + loose.used)) { i += 3 + loose.used; continue; }
